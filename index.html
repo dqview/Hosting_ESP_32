@@ -3,36 +3,251 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ESP32 & IoT Dashboard</title>
+  <title>Kalkulator Web</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 28px; width: 100%; max-width: 420px; text-align: center; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4); }
-    .badge { display: inline-block; background: #10b981; color: #fff; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 99px; margin-bottom: 14px; }
-    h1 { font-size: 22px; margin-bottom: 10px; color: #38bdf8; }
-    p { font-size: 14px; color: #94a3b8; line-height: 1.6; margin-bottom: 22px; }
-    .btn { display: inline-block; background: #0284c7; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 14px; border: none; cursor: pointer; transition: 0.2s; }
-    .btn:hover { background: #0369a1; }
-    .status-box { margin-top: 20px; padding-top: 16px; border-top: 1px solid #334155; font-size: 13px; color: #cbd5e1; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .calculator {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 20px;
+      padding: 20px;
+      width: 100%;
+      max-width: 340px;
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
+    }
+
+    .screen {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+      text-align: right;
+      min-height: 96px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      word-wrap: break-word;
+      word-break: break-all;
+    }
+
+    .history {
+      font-size: 14px;
+      color: #94a3b8;
+      min-height: 20px;
+    }
+
+    .display {
+      font-size: 32px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .keys {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 18px 0;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s, background 0.15s;
+      user-select: none;
+    }
+
+    button:active {
+      transform: scale(0.95);
+    }
+
+    .btn-num {
+      background: #334155;
+      color: #f8fafc;
+    }
+    .btn-num:hover { background: #475569; }
+
+    .btn-op {
+      background: #0284c7;
+      color: #ffffff;
+    }
+    .btn-op:hover { background: #0369a1; }
+
+    .btn-func {
+      background: #475569;
+      color: #38bdf8;
+    }
+    .btn-func:hover { background: #64748b; }
+
+    .btn-clear {
+      background: #dc2626;
+      color: #ffffff;
+    }
+    .btn-clear:hover { background: #b91c1c; }
+
+    .btn-eq {
+      background: #10b981;
+      color: #ffffff;
+      grid-column: span 2;
+    }
+    .btn-eq:hover { background: #059669; }
   </style>
 </head>
 <body>
 
-  <div class="card">
-    <span class="badge">ONLINE • GITHUB PAGES</span>
-    <h1>⚡ Panel Kontrol IoT</h1>
-    <p>Halaman HTML statis ini berhasil di-hosting secara gratis melalui GitHub Pages dan siap diakses dari perangkat mana saja.</p>
-    
-    <button class="btn" onclick="cekWaktu()">Uji Tombol Interaktif</button>
-    
-    <div class="status-box" id="info">Siap digunakan.</div>
+  <div class="calculator">
+    <div class="screen">
+      <div class="history" id="history"></div>
+      <div class="display" id="display">0</div>
+    </div>
+
+    <div class="keys">
+      <button class="btn-clear" onclick="clearAll()">C</button>
+      <button class="btn-func" onclick="deleteLast()">⌫</button>
+      <button class="btn-func" onclick="appendOp('%')">%</button>
+      <button class="btn-op" onclick="appendOp('/')">÷</button>
+
+      <button class="btn-num" onclick="appendNum('7')">7</button>
+      <button class="btn-num" onclick="appendNum('8')">8</button>
+      <button class="btn-num" onclick="appendNum('9')">9</button>
+      <button class="btn-op" onclick="appendOp('*')">×</button>
+
+      <button class="btn-num" onclick="appendNum('4')">4</button>
+      <button class="btn-num" onclick="appendNum('5')">5</button>
+      <button class="btn-num" onclick="appendNum('6')">6</button>
+      <button class="btn-op" onclick="appendOp('-')">−</button>
+
+      <button class="btn-num" onclick="appendNum('1')">1</button>
+      <button class="btn-num" onclick="appendNum('2')">2</button>
+      <button class="btn-num" onclick="appendNum('3')">3</button>
+      <button class="btn-op" onclick="appendOp('+')">+</button>
+
+      <button class="btn-num" onclick="appendNum('0')">0</button>
+      <button class="btn-num" onclick="appendNum('.')">.</button>
+      <button class="btn-eq" onclick="calculate()">=</button>
+    </div>
   </div>
 
   <script>
-    function cekWaktu() {
-      const sekarang = new Date().toLocaleTimeString('id-ID');
-      document.getElementById('info').innerHTML = 'Tombol ditekan pada pukul: <strong>' + sekarang + '</strong>';
+    let currentInput = '0';
+    let previousInput = '';
+    let operator = null;
+    let shouldResetScreen = false;
+
+    const displayEl = document.getElementById('display');
+    const historyEl = document.getElementById('history');
+
+    function updateDisplay() {
+      displayEl.textContent = currentInput;
     }
+
+    function appendNum(num) {
+      if (currentInput === '0' || shouldResetScreen) {
+        currentInput = (num === '.') ? '0.' : num;
+        shouldResetScreen = false;
+      } else {
+        if (num === '.' && currentInput.includes('.')) return;
+        currentInput += num;
+      }
+      updateDisplay();
+    }
+
+    function appendOp(op) {
+      if (op === '%') {
+        currentInput = String(parseFloat(currentInput) / 100);
+        updateDisplay();
+        return;
+      }
+
+      if (operator !== null && !shouldResetScreen) {
+        calculate();
+      }
+      previousInput = currentInput;
+      operator = op;
+      shouldResetScreen = true;
+
+      const symbol = op === '*' ? '×' : (op === '/' ? '÷' : (op === '-' ? '−' : '+'));
+      historyEl.textContent = previousInput + ' ' + symbol;
+    }
+
+    function calculate() {
+      if (operator === null || shouldResetScreen) return;
+      const a = parseFloat(previousInput);
+      const b = parseFloat(currentInput);
+      let result = 0;
+
+      if (operator === '+') result = a + b;
+      else if (operator === '-') result = a - b;
+      else if (operator === '*') result = a * b;
+      else if (operator === '/') {
+        if (b === 0) {
+          currentInput = 'Error';
+          historyEl.textContent = '';
+          operator = null;
+          shouldResetScreen = true;
+          updateDisplay();
+          return;
+        }
+        result = a / b;
+      }
+
+      const symbol = operator === '*' ? '×' : (operator === '/' ? '÷' : (operator === '-' ? '−' : '+'));
+      historyEl.textContent = previousInput + ' ' + symbol + ' ' + currentInput + ' =';
+      
+      // Bulatkan presisi floating-point agar tidak muncul 0.30000000000000004
+      currentInput = String(Math.round(result * 100000000) / 100000000);
+      operator = null;
+      shouldResetScreen = true;
+      updateDisplay();
+    }
+
+    function clearAll() {
+      currentInput = '0';
+      previousInput = '';
+      operator = null;
+      shouldResetScreen = false;
+      historyEl.textContent = '';
+      updateDisplay();
+    }
+
+    function deleteLast() {
+      if (shouldResetScreen || currentInput === 'Error') {
+        clearAll();
+        return;
+      }
+      currentInput = currentInput.length > 1 ? currentInput.slice(0, -1) : '0';
+      updateDisplay();
+    }
+
+    // Dukungan input lewat keyboard
+    document.addEventListener('keydown', (e) => {
+      if (e.key >= '0' && e.key <= '9') appendNum(e.key);
+      else if (e.key === '.') appendNum('.');
+      else if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') appendOp(e.key);
+      else if (e.key === '%') appendOp('%');
+      else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); calculate(); }
+      else if (e.key === 'Backspace') deleteLast();
+      else if (e.key === 'Escape') clearAll();
+    });
   </script>
 
 </body>
