@@ -202,31 +202,33 @@
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
       setUploadState('Mengirim ke RAM ESP32...', 'warn');
-      document.getElementById('statusLog').innerText = `Mengirim ${file.name} (${lines.length} baris) ke buffer ESP32...`;
+      document.getElementById('statusLog').innerText = `Mengirim ${file.name} (${lines.length} baris)...`;
 
-      // 1. Kirim sinyal START agar ESP32 menyiapkan buffer RAM
-      client.publish(topicStream, 'START', { qos: 0 });
-      await sleep(150);
+      // 1. Kirim sinyal START
+      client.publish(topicStream, 'START', { qos: 1 });
+      await sleep(200);
 
-      // 2. Kirim per kelompok 2 baris (~90 byte payload, 100% aman di bawah batas 256 byte PubSubClient)
+      // 2. Kirim per 2 baris dengan nomor urut (seq|data) dan QoS 1
       const chunkSize = 2;
+      let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
-        const chunk = lines.slice(i, i + chunkSize).join('\n') + '\n';
-        client.publish(topicStream, chunk, { qos: 0 });
+        const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
+        client.publish(topicStream, chunk, { qos: 1 });
+        seq++;
 
         const sentLines = Math.min(lines.length, i + chunkSize);
         const persen = Math.round((sentLines / lines.length) * 100);
         progBar.style.width = persen + '%';
-        progText.innerText = `Terkirim ke ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
+        progText.innerText = `Terkirim: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
 
-        await sleep(50);
+        await sleep(80);
       }
 
-      // 3. Kirim sinyal END untuk memicu flashing lokal cepat dari RAM ESP32 ke Uno
-      setUploadState('Flashing ke Uno...', 'warn');
-      await sleep(200);
-      client.publish(topicStream, 'END', { qos: 0 });
+      // 3. Kirim sinyal END beserta total paket yang dikirim
+      setUploadState('Verifikasi & Flashing...', 'warn');
+      await sleep(250);
+      client.publish(topicStream, 'END|' + seq, { qos: 1 });
 
       btn.disabled = false;
       btnPing.disabled = false;
