@@ -49,13 +49,11 @@
         <span id="espBadge" class="badge off">ESP32 Offline</span>
       </h2>
 
-      <!-- Status Komunikasi ESP32 <-> Arduino Uno -->
       <div class="status-row">
         <span style="color: var(--muted);">Komunikasi UART Arduino Uno:</span>
         <span id="unoCommBadge" class="badge warn">Belum Dicek</span>
       </div>
 
-      <!-- Status Proses Upload -->
       <div class="status-row">
         <span style="color: var(--muted);">Status Upload Program:</span>
         <span id="uploadStateBadge" class="badge">Standby</span>
@@ -87,6 +85,7 @@
   <script>
     let client = null;
     let espTimeout = null;
+    let lastAck = "";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
 
     function setUploadState(text, type) {
@@ -123,12 +122,15 @@
         client.subscribe(prefix + '/status');
         client.subscribe(prefix + '/stats');
         client.subscribe(prefix + '/uno_comm');
+        client.subscribe(prefix + '/ack');
       });
 
       client.on('message', (topic, message) => {
         const payload = message.toString();
 
-        if (topic.endsWith('/stats')) {
+        if (topic.endsWith('/ack')) {
+          lastAck = payload;
+        } else if (topic.endsWith('/stats')) {
           try {
             const d = JSON.parse(payload);
             document.getElementById('c0').innerText = d.c0 + '%';
@@ -170,6 +172,20 @@
       });
     }
 
+    // Fungsi kirim dengan jaminan balasan ACK & otomatis kirim ulang jika terlewat
+    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 5) {
+      for (let attempt = 1; attempt <= maxRetry; attempt++) {
+        lastAck = "";
+        client.publish(topic, payload, { qos: 0 });
+        const start = Date.now();
+        while (Date.now() - start < 1500) {
+          if (lastAck === expectedAck) return true;
+          await sleep(15);
+        }
+      }
+      return false;
+    }
+
     function cekKomunikasiUno() {
       if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
       const prefix = document.getElementById('topicPrefix').value.trim();
@@ -201,34 +217,45 @@
       btnPing.disabled = true;
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
-      setUploadState('Mengirim ke RAM ESP32...', 'warn');
-      document.getElementById('statusLog').innerText = `Mengirim ${file.name} (${lines.length} baris)...`;
+      setUploadState('Sinkronisasi Transfer...', 'warn');
+      document.getElementById('statusLog').innerText = `Memulai transfer terverifikasi ${file.name} (${lines.length} baris)...`;
 
-      // 1. Kirim sinyal START
-      client.publish(topicStream, 'START', { qos: 1 });
-      await sleep(200);
+      // 1. Kirim START dan tunggu ACK|START dari ESP32
+      const startOk = await kirimDanTungguAck(topicStream, 'START', 'ACK|START');
+      if (!startOk) {
+        setUploadState('Gagal Terhubung', 'off');
+        document.getElementById('statusLog').innerText = 'Gagal: ESP32 tidak merespons sinyal START.';
+        btn.disabled = false;
+        btnPing.disabled = false;
+        return;
+      }
 
-      // 2. Kirim per 2 baris dengan nomor urut (seq|data) dan QoS 1
+      // 2. Kirim per 2 baris dan tunggu ACK|<seq> sebelum mengirim paket berikutnya
       const chunkSize = 2;
       let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
         const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
-        client.publish(topicStream, chunk, { qos: 1 });
-        seq++;
+        const ackOk = await kirimDanTungguAck(topicStream, chunk, 'ACK|' + seq);
 
+        if (!ackOk) {
+          setUploadState('Transfer Terputus', 'off');
+          document.getElementById('statusLog').innerText = `Gagal: Paket #${seq} tidak mendapat konfirmasi setelah 5x percobaan.`;
+          btn.disabled = false;
+          btnPing.disabled = false;
+          return;
+        }
+
+        seq++;
         const sentLines = Math.min(lines.length, i + chunkSize);
         const persen = Math.round((sentLines / lines.length) * 100);
         progBar.style.width = persen + '%';
-        progText.innerText = `Terkirim: ${sentLines} / ${lines.length} baris (${persen}%)`;
+        progText.innerText = `Terverifikasi ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
-
-        await sleep(80);
       }
 
-      // 3. Kirim sinyal END beserta total paket yang dikirim
-      setUploadState('Verifikasi & Flashing...', 'warn');
-      await sleep(250);
-      client.publish(topicStream, 'END|' + seq, { qos: 1 });
+      // 3. Kirim sinyal END|<total_paket>
+      setUploadState('Flashing ke Uno...', 'warn');
+      client.publish(topicStream, 'END|' + seq, { qos: 0 });
 
       btn.disabled = false;
       btnPing.disabled = false;
