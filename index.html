@@ -172,15 +172,17 @@
       });
     }
 
-    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 5) {
+    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
       for (let attempt = 1; attempt <= maxRetry; attempt++) {
         lastAck = "";
         client.publish(topic, payload, { qos: 0 });
         const start = Date.now();
-        while (Date.now() - start < 1500) {
+        while (Date.now() - start < 1800) {
           if (lastAck === expectedAck) return true;
           await sleep(15);
         }
+        // Beri jeda ekstra jika retry akibat broker sibuk
+        await sleep(300);
       }
       return false;
     }
@@ -228,7 +230,8 @@
         return;
       }
 
-      const chunkSize = 2;
+      // Kirim per 3 baris (~135 byte payload, lolos batas 256 byte PubSubClient)
+      const chunkSize = 3;
       let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
         const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
@@ -236,7 +239,7 @@
 
         if (!ackOk) {
           setUploadState('Transfer Terputus', 'off');
-          document.getElementById('statusLog').innerText = `Gagal: Paket #${seq} tidak mendapat konfirmasi setelah 5x percobaan.`;
+          document.getElementById('statusLog').innerText = `Gagal: Paket #${seq} tidak mendapat konfirmasi setelah 6x percobaan.`;
           btn.disabled = false;
           btnPing.disabled = false;
           return;
@@ -248,9 +251,13 @@
         progBar.style.width = persen + '%';
         progText.innerText = `Terverifikasi ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
+
+        // Jeda anti rate-limit broker publik EMQX
+        await sleep(120);
       }
 
       setUploadState('Flashing ke Uno...', 'warn');
+      await sleep(150);
       client.publish(topicStream, 'END|' + seq, { qos: 0 });
 
       btn.disabled = false;
