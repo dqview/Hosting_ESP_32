@@ -3,252 +3,134 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kalkulator Web</title>
+  <title>ESP32 Cloud Uno Programmer</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-
-    body {
-      background: #0f172a;
-      color: #f8fafc;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      padding: 16px;
-    }
-
-    .calculator {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 20px;
-      padding: 20px;
-      width: 100%;
-      max-width: 340px;
-      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
-    }
-
-    .screen {
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 18px;
-      text-align: right;
-      min-height: 96px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      word-wrap: break-word;
-      word-break: break-all;
-    }
-
-    .history {
-      font-size: 14px;
-      color: #94a3b8;
-      min-height: 20px;
-    }
-
-    .display {
-      font-size: 32px;
-      font-weight: 700;
-      color: #f8fafc;
-    }
-
-    .keys {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-    }
-
-    button {
-      border: none;
-      border-radius: 12px;
-      padding: 18px 0;
-      font-size: 18px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.08s, background 0.15s;
-      user-select: none;
-    }
-
-    button:active {
-      transform: scale(0.95);
-    }
-
-    .btn-num {
-      background: #334155;
-      color: #f8fafc;
-    }
-    .btn-num:hover { background: #475569; }
-
-    .btn-op {
-      background: #0284c7;
-      color: #ffffff;
-    }
-    .btn-op:hover { background: #0369a1; }
-
-    .btn-func {
-      background: #475569;
-      color: #38bdf8;
-    }
-    .btn-func:hover { background: #64748b; }
-
-    .btn-clear {
-      background: #dc2626;
-      color: #ffffff;
-    }
-    .btn-clear:hover { background: #b91c1c; }
-
-    .btn-eq {
-      background: #10b981;
-      color: #ffffff;
-      grid-column: span 2;
-    }
-    .btn-eq:hover { background: #059669; }
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --blue: #3b82f6; --danger: #ef4444; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 16px; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; border: 1px solid #334155; }
+    h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .stat { background: #0f172a; padding: 12px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
+    .stat-val { font-size: 1.2rem; font-weight: bold; margin-top: 4px; }
+    .stat-lbl { font-size: 0.75rem; color: var(--muted); }
+    .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 99px; background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    input[type="text"], input[type="password"] { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
+    button { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; background: var(--accent); color: #052e16; transition: 0.2s; }
+    button:hover { opacity: 0.9; }
+    button.blue { background: var(--blue); color: white; }
+    .log { background: #020617; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; margin-top: 10px; word-break: break-all; min-height: 42px; }
   </style>
 </head>
 <body>
-
-  <div class="calculator">
-    <div class="screen">
-      <div class="history" id="history"></div>
-      <div class="display" id="display">0</div>
+  <div class="container">
+    <!-- KONEKSI MQTT -->
+    <div class="card">
+      <h2>
+        <span>Koneksi Broker MQTT</span>
+        <span id="mqttBadge" class="badge off">Terputus</span>
+      </h2>
+      <input type="text" id="topicPrefix" value="lutfi_sby_99/esp32/uno" placeholder="Prefix Topik (harus sama dengan ESP32)">
+      <button onclick="connectBroker()">Hubungkan ke Broker EMQX</button>
     </div>
 
-    <div class="keys">
-      <button class="btn-clear" onclick="clearAll()">C</button>
-      <button class="btn-func" onclick="deleteLast()">⌫</button>
-      <button class="btn-func" onclick="appendOp('%')">%</button>
-      <button class="btn-op" onclick="appendOp('/')">÷</button>
+    <!-- MONITOR HARDWARE ESP32 -->
+    <div class="card">
+      <h2>Monitor Hardware ESP32</h2>
+      <div class="grid">
+        <div class="stat"><div class="stat-lbl">CPU Core 0</div><div class="stat-val" id="c0">- %</div></div>
+        <div class="stat"><div class="stat-lbl">CPU Core 1</div><div class="stat-val" id="c1">- %</div></div>
+        <div class="stat"><div class="stat-lbl">Free RAM</div><div class="stat-val" id="ram">- KB</div></div>
+      </div>
+      <div class="log" id="statusLog">Menunggu koneksi ke broker...</div>
+    </div>
 
-      <button class="btn-num" onclick="appendNum('7')">7</button>
-      <button class="btn-num" onclick="appendNum('8')">8</button>
-      <button class="btn-num" onclick="appendNum('9')">9</button>
-      <button class="btn-op" onclick="appendOp('*')">×</button>
+    <!-- KIRIM PERINTAH FLASH VIA URL .HEX -->
+    <div class="card">
+      <h2>Remote Flash Arduino Uno (.hex URL)</h2>
+      <input type="text" id="hexUrl" placeholder="https://raw.githubusercontent.com/username/repo/main/program.ino.hex">
+      <button class="blue" onclick="kirimPerintahFlash()">Kirim Perintah Flash ke ESP32</button>
+    </div>
 
-      <button class="btn-num" onclick="appendNum('4')">4</button>
-      <button class="btn-num" onclick="appendNum('5')">5</button>
-      <button class="btn-num" onclick="appendNum('6')">6</button>
-      <button class="btn-op" onclick="appendOp('-')">−</button>
-
-      <button class="btn-num" onclick="appendNum('1')">1</button>
-      <button class="btn-num" onclick="appendNum('2')">2</button>
-      <button class="btn-num" onclick="appendNum('3')">3</button>
-      <button class="btn-op" onclick="appendOp('+')">+</button>
-
-      <button class="btn-num" onclick="appendNum('0')">0</button>
-      <button class="btn-num" onclick="appendNum('.')">.</button>
-      <button class="btn-eq" onclick="calculate()">=</button>
+    <!-- OTA FIRMWARE ESP32 VIA URL .BIN -->
+    <div class="card">
+      <h2>Remote OTA Firmware ESP32 (.bin URL)</h2>
+      <input type="text" id="binUrl" placeholder="https://raw.githubusercontent.com/username/repo/main/firmware_esp32.bin">
+      <button style="background:#f59e0b; color:#451a03;" onclick="kirimPerintahOta()">Update Firmware ESP32</button>
     </div>
   </div>
 
   <script>
-    let currentInput = '0';
-    let previousInput = '';
-    let operator = null;
-    let shouldResetScreen = false;
+    let client = null;
 
-    const displayEl = document.getElementById('display');
-    const historyEl = document.getElementById('history');
+    function connectBroker() {
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      if (!prefix) return alert('Isi prefix topik terlebih dahulu!');
 
-    function updateDisplay() {
-      displayEl.textContent = currentInput;
-    }
+      if (client) client.end();
 
-    function appendNum(num) {
-      if (currentInput === '0' || shouldResetScreen) {
-        currentInput = (num === '.') ? '0.' : num;
-        shouldResetScreen = false;
-      } else {
-        if (num === '.' && currentInput.includes('.')) return;
-        currentInput += num;
-      }
-      updateDisplay();
-    }
+      const badge = document.getElementById('mqttBadge');
+      badge.innerText = 'Menghubungkan...';
+      badge.className = 'badge off';
 
-    function appendOp(op) {
-      if (op === '%') {
-        currentInput = String(parseFloat(currentInput) / 100);
-        updateDisplay();
-        return;
-      }
+      // Koneksi WebSocket Secure ke EMQX Public Broker
+      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+        clientId: 'WebGH_' + Math.random().toString(16).substr(2, 6),
+        clean: true,
+        reconnectPeriod: 3000
+      });
 
-      if (operator !== null && !shouldResetScreen) {
-        calculate();
-      }
-      previousInput = currentInput;
-      operator = op;
-      shouldResetScreen = true;
+      client.on('connect', () => {
+        badge.innerText = 'Terhubung';
+        badge.className = 'badge';
+        document.getElementById('statusLog').innerText = 'Terhubung ke broker! Mendengarkan topik: ' + prefix + '/#';
+        client.subscribe(prefix + '/status');
+        client.subscribe(prefix + '/stats');
+      });
 
-      const symbol = op === '*' ? '×' : (op === '/' ? '÷' : (op === '-' ? '−' : '+'));
-      historyEl.textContent = previousInput + ' ' + symbol;
-    }
-
-    function calculate() {
-      if (operator === null || shouldResetScreen) return;
-      const a = parseFloat(previousInput);
-      const b = parseFloat(currentInput);
-      let result = 0;
-
-      if (operator === '+') result = a + b;
-      else if (operator === '-') result = a - b;
-      else if (operator === '*') result = a * b;
-      else if (operator === '/') {
-        if (b === 0) {
-          currentInput = 'Error';
-          historyEl.textContent = '';
-          operator = null;
-          shouldResetScreen = true;
-          updateDisplay();
-          return;
+      client.on('message', (topic, message) => {
+        const payload = message.toString();
+        if (topic.endsWith('/stats')) {
+          try {
+            const d = JSON.parse(payload);
+            document.getElementById('c0').innerText = d.c0 + '%';
+            document.getElementById('c1').innerText = d.c1 + '%';
+            document.getElementById('ram').innerText = Math.round(d.ram / 1024) + ' KB';
+          } catch (e) {}
+        } else if (topic.endsWith('/status')) {
+          document.getElementById('statusLog').innerText = payload;
         }
-        result = a / b;
-      }
+      });
 
-      const symbol = operator === '*' ? '×' : (operator === '/' ? '÷' : (operator === '-' ? '−' : '+'));
-      historyEl.textContent = previousInput + ' ' + symbol + ' ' + currentInput + ' =';
-      
-      // Bulatkan presisi floating-point agar tidak muncul 0.30000000000000004
-      currentInput = String(Math.round(result * 100000000) / 100000000);
-      operator = null;
-      shouldResetScreen = true;
-      updateDisplay();
+      client.on('close', () => {
+        badge.innerText = 'Terputus';
+        badge.className = 'badge off';
+      });
     }
 
-    function clearAll() {
-      currentInput = '0';
-      previousInput = '';
-      operator = null;
-      shouldResetScreen = false;
-      historyEl.textContent = '';
-      updateDisplay();
+    function kirimPerintahFlash() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      const url = document.getElementById('hexUrl').value.trim();
+      if (!url.startsWith('http')) return alert('Masukkan URL raw file .hex yang valid!');
+      client.publish(prefix + '/flash', url);
+      document.getElementById('statusLog').innerText = 'Mengirim URL .hex ke ESP32...';
     }
 
-    function deleteLast() {
-      if (shouldResetScreen || currentInput === 'Error') {
-        clearAll();
-        return;
-      }
-      currentInput = currentInput.length > 1 ? currentInput.slice(0, -1) : '0';
-      updateDisplay();
+    function kirimPerintahOta() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      const url = document.getElementById('binUrl').value.trim();
+      if (!url.startsWith('http')) return alert('Masukkan URL raw file .bin yang valid!');
+      client.publish(prefix + '/ota', url);
+      document.getElementById('statusLog').innerText = 'Mengirim URL OTA .bin ke ESP32...';
     }
 
-    // Dukungan input lewat keyboard
-    document.addEventListener('keydown', (e) => {
-      if (e.key >= '0' && e.key <= '9') appendNum(e.key);
-      else if (e.key === '.') appendNum('.');
-      else if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') appendOp(e.key);
-      else if (e.key === '%') appendOp('%');
-      else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); calculate(); }
-      else if (e.key === 'Backspace') deleteLast();
-      else if (e.key === 'Escape') clearAll();
-    });
+    // Otomatis terhubung saat halaman dibuka
+    window.onload = connectBroker;
   </script>
-
 </body>
 </html>
