@@ -177,12 +177,11 @@
         lastAck = "";
         client.publish(topic, payload, { qos: 0 });
         const start = Date.now();
-        while (Date.now() - start < 1800) {
+        while (Date.now() - start < 1500) {
           if (lastAck === expectedAck) return true;
           await sleep(15);
         }
-        // Beri jeda ekstra jika retry akibat broker sibuk
-        await sleep(300);
+        await sleep(250);
       }
       return false;
     }
@@ -230,8 +229,8 @@
         return;
       }
 
-      // Kirim per 3 baris (~135 byte payload, lolos batas 256 byte PubSubClient)
-      const chunkSize = 3;
+      // Kirim per 2 baris (~130 byte total paket, 100% aman di bawah batas 256 byte PubSubClient)
+      const chunkSize = 2;
       let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
         const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
@@ -252,8 +251,7 @@
         progText.innerText = `Terverifikasi ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
 
-        // Jeda anti rate-limit broker publik EMQX
-        await sleep(120);
+        await sleep(60);
       }
 
       setUploadState('Flashing ke Uno...', 'warn');
