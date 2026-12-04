@@ -205,14 +205,14 @@
       document.getElementById('statusLog').innerText = `Mengirim ${file.name} (${lines.length} baris) ke buffer ESP32...`;
 
       // 1. Kirim sinyal START agar ESP32 menyiapkan buffer RAM
-      client.publish(topicStream, 'START', { qos: 1 });
-      await sleep(100);
+      client.publish(topicStream, 'START', { qos: 0 });
+      await sleep(150);
 
-      // 2. Kirim per kelompok 4 baris (~180 byte per paket) dengan jeda cepat 40ms
-      const chunkSize = 4;
+      // 2. Kirim per kelompok 2 baris (~90 byte payload, 100% aman di bawah batas 256 byte PubSubClient)
+      const chunkSize = 2;
       for (let i = 0; i < lines.length; i += chunkSize) {
         const chunk = lines.slice(i, i + chunkSize).join('\n') + '\n';
-        client.publish(topicStream, chunk, { qos: 1 });
+        client.publish(topicStream, chunk, { qos: 0 });
 
         const sentLines = Math.min(lines.length, i + chunkSize);
         const persen = Math.round((sentLines / lines.length) * 100);
@@ -220,13 +220,13 @@
         progText.innerText = `Terkirim ke ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
 
-        await sleep(40);
+        await sleep(50);
       }
 
       // 3. Kirim sinyal END untuk memicu flashing lokal cepat dari RAM ESP32 ke Uno
       setUploadState('Flashing ke Uno...', 'warn');
-      await sleep(100);
-      client.publish(topicStream, 'END', { qos: 1 });
+      await sleep(200);
+      client.publish(topicStream, 'END', { qos: 0 });
 
       btn.disabled = false;
       btnPing.disabled = false;
