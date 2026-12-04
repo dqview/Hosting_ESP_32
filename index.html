@@ -6,7 +6,7 @@
   <title>ESP32 Cloud Uno Programmer</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
-    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --blue: #3b82f6; --danger: #ef4444; }
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --blue: #3b82f6; }
     * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
     body { background: var(--bg); color: var(--text); margin: 0; padding: 16px; display: flex; justify-content: center; }
     .container { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 16px; }
@@ -18,11 +18,14 @@
     .stat-lbl { font-size: 0.75rem; color: var(--muted); }
     .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 99px; background: #064e3b; color: #34d399; }
     .badge.off { background: #7f1d1d; color: #fca5a5; }
-    input[type="text"], input[type="password"] { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
+    input[type="text"], input[type="file"] { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
     button { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; background: var(--accent); color: #052e16; transition: 0.2s; }
     button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.blue { background: var(--blue); color: white; }
     .log { background: #020617; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; margin-top: 10px; word-break: break-all; min-height: 42px; }
+    .bar-wrap { width: 100%; height: 10px; background: #0f172a; border-radius: 5px; overflow: hidden; margin-top: 10px; display: none; }
+    .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s; }
   </style>
 </head>
 <body>
@@ -48,35 +51,42 @@
       <div class="log" id="statusLog">Menunggu koneksi ke broker...</div>
     </div>
 
-    <!-- KIRIM PERINTAH FLASH VIA URL .HEX -->
+    <!-- UPLOAD LANGSUNG FILE .HEX DARI PERANGKAT -->
     <div class="card">
-      <h2>Remote Flash Arduino Uno (.hex URL)</h2>
+      <h2>1. Upload & Flash Langsung File (.hex)</h2>
+      <input type="file" id="hexFileInput" accept=".hex">
+      <button id="btnUploadHex" onclick="uploadHexLangsung()">Kirim File .hex & Flash Arduino Uno</button>
+      <div class="bar-wrap" id="progWrap"><div class="bar" id="progBar"></div></div>
+    </div>
+
+    <!-- FLASH VIA URL GITHUB (OPSIONAL) -->
+    <div class="card">
+      <h2>2. Flash via URL Raw (.hex)</h2>
       <input type="text" id="hexUrl" placeholder="https://raw.githubusercontent.com/username/repo/main/program.ino.hex">
-      <button class="blue" onclick="kirimPerintahFlash()">Kirim Perintah Flash ke ESP32</button>
+      <button class="blue" onclick="kirimUrlFlash()">Kirim Perintah URL ke ESP32</button>
     </div>
 
     <!-- OTA FIRMWARE ESP32 VIA URL .BIN -->
     <div class="card">
-      <h2>Remote OTA Firmware ESP32 (.bin URL)</h2>
+      <h2>3. Remote OTA Firmware ESP32 (.bin URL)</h2>
       <input type="text" id="binUrl" placeholder="https://raw.githubusercontent.com/username/repo/main/firmware_esp32.bin">
-      <button style="background:#f59e0b; color:#451a03;" onclick="kirimPerintahOta()">Update Firmware ESP32</button>
+      <button style="background:#f59e0b; color:#451a03;" onclick="kirimUrlOta()">Update Firmware ESP32</button>
     </div>
   </div>
 
   <script>
     let client = null;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
 
     function connectBroker() {
       const prefix = document.getElementById('topicPrefix').value.trim();
       if (!prefix) return alert('Isi prefix topik terlebih dahulu!');
-
       if (client) client.end();
 
       const badge = document.getElementById('mqttBadge');
       badge.innerText = 'Menghubungkan...';
       badge.className = 'badge off';
 
-      // Koneksi WebSocket Secure ke EMQX Public Broker
       client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
         clientId: 'WebGH_' + Math.random().toString(16).substr(2, 6),
         clean: true,
@@ -86,7 +96,7 @@
       client.on('connect', () => {
         badge.innerText = 'Terhubung';
         badge.className = 'badge';
-        document.getElementById('statusLog').innerText = 'Terhubung ke broker! Mendengarkan topik: ' + prefix + '/#';
+        document.getElementById('statusLog').innerText = 'Terhubung ke broker! Siap mengirim file .hex.';
         client.subscribe(prefix + '/status');
         client.subscribe(prefix + '/stats');
       });
@@ -111,7 +121,54 @@
       });
     }
 
-    function kirimPerintahFlash() {
+    async function uploadHexLangsung() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const fileInput = document.getElementById('hexFileInput');
+      if (!fileInput.files.length) return alert('Pilih file .hex terlebih dahulu!');
+
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      const topicStream = prefix + '/hex_stream';
+      const btn = document.getElementById('btnUploadHex');
+      const progWrap = document.getElementById('progWrap');
+      const progBar = document.getElementById('progBar');
+
+      const file = fileInput.files[0];
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter(l => l.trim().startsWith(':'));
+
+      if (lines.length === 0) return alert('File .hex tidak valid atau kosong!');
+
+      btn.disabled = true;
+      progWrap.style.display = 'block';
+      progBar.style.width = '0%';
+      document.getElementById('statusLog').innerText = `Memulai pengiriman ${file.name} (${lines.length} baris)...`;
+
+      // 1. Kirim sinyal START ke ESP32
+      client.publish(topicStream, 'START', { qos: 1 });
+      await sleep(500); // Tunggu ESP32 me-reset Arduino Uno & masuk mode STK500
+
+      // 2. Kirim file per kelompok 20 baris (~900 byte per paket)
+      const chunkSize = 20;
+      for (let i = 0; i < lines.length; i += chunkSize) {
+        const chunk = lines.slice(i, i + chunkSize).join('\n') + '\n';
+        client.publish(topicStream, chunk, { qos: 1 });
+
+        const persen = Math.min(100, Math.round(((i + chunkSize) / lines.length) * 100));
+        progBar.style.width = persen + '%';
+        document.getElementById('statusLog').innerText = `Mengirim & mem-flash: ${persen}%`;
+
+        await sleep(70); // Jeda aman agar ESP32 selesai menulis halaman ke Uno
+      }
+
+      // 3. Kirim sinyal END untuk menyelesaikan sesi flashing
+      await sleep(100);
+      client.publish(topicStream, 'END', { qos: 1 });
+
+      btn.disabled = false;
+      setTimeout(() => { progWrap.style.display = 'none'; }, 2000);
+    }
+
+    function kirimUrlFlash() {
       if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
       const prefix = document.getElementById('topicPrefix').value.trim();
       const url = document.getElementById('hexUrl').value.trim();
@@ -120,7 +177,7 @@
       document.getElementById('statusLog').innerText = 'Mengirim URL .hex ke ESP32...';
     }
 
-    function kirimPerintahOta() {
+    function kirimUrlOta() {
       if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
       const prefix = document.getElementById('topicPrefix').value.trim();
       const url = document.getElementById('binUrl').value.trim();
@@ -129,7 +186,6 @@
       document.getElementById('statusLog').innerText = 'Mengirim URL OTA .bin ke ESP32...';
     }
 
-    // Otomatis terhubung saat halaman dibuka
     window.onload = connectBroker;
   </script>
 </body>
