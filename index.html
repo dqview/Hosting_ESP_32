@@ -13,7 +13,6 @@
     .card { background: var(--card); border-radius: 12px; padding: 18px; border: 1px solid #334155; }
     h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
     .stat { background: #0f172a; padding: 12px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
     .stat-val { font-size: 1.15rem; font-weight: bold; margin-top: 4px; }
     .stat-lbl { font-size: 0.75rem; color: var(--muted); }
@@ -27,7 +26,7 @@
     button.blue { background: var(--blue); color: white; margin-top: 8px; }
     .log { background: #020617; padding: 12px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; margin-top: 10px; word-break: break-word; min-height: 44px; border: 1px solid #1e293b; }
     .bar-wrap { width: 100%; height: 12px; background: #0f172a; border-radius: 6px; overflow: hidden; margin-top: 12px; border: 1px solid #334155; }
-    .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s; }
+    .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.1s; }
     .status-row { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; margin-bottom: 10px; font-size: 0.85rem; }
   </style>
 </head>
@@ -147,7 +146,6 @@
           } catch (e) {}
 
         } else if (topic.endsWith('/uno_comm')) {
-          // Format JSON: {"ok":true,"msg":"Terhubung (STK500 OK)"}
           try {
             const u = JSON.parse(payload);
             setUnoCommState(u.msg, u.ok ? 'ok' : 'off');
@@ -160,8 +158,8 @@
             setUploadState('Upload Berhasil', 'ok');
           } else if (payload.startsWith('Gagal') || payload.startsWith('Error')) {
             setUploadState('Upload Gagal', 'off');
-          } else if (payload.includes('Menerima') || payload.includes('Menyiapkan')) {
-            setUploadState('Sedang Mengirim...', 'warn');
+          } else if (payload.includes('Memulai flashing')) {
+            setUploadState('Menulis ke Flash Uno...', 'warn');
           }
         }
       });
@@ -203,15 +201,14 @@
       btnPing.disabled = true;
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
-      setUploadState('Sinkronisasi Uno...', 'warn');
-      setUnoCommState('Menghubungkan...', 'warn');
-      document.getElementById('statusLog').innerText = `Menyiapkan upload ${file.name} (${lines.length} baris)...`;
+      setUploadState('Mengirim ke RAM ESP32...', 'warn');
+      document.getElementById('statusLog').innerText = `Mengirim ${file.name} (${lines.length} baris) ke buffer ESP32...`;
 
-      // 1. Kirim sinyal START ke ESP32
+      // 1. Kirim sinyal START agar ESP32 menyiapkan buffer RAM
       client.publish(topicStream, 'START', { qos: 1 });
-      await sleep(700); // Tunggu ESP32 reset Uno & kirim status koneksi Uno
+      await sleep(100);
 
-      // 2. Kirim per kelompok 4 baris (~180 byte per paket)
+      // 2. Kirim per kelompok 4 baris (~180 byte per paket) dengan jeda cepat 40ms
       const chunkSize = 4;
       for (let i = 0; i < lines.length; i += chunkSize) {
         const chunk = lines.slice(i, i + chunkSize).join('\n') + '\n';
@@ -220,15 +217,15 @@
         const sentLines = Math.min(lines.length, i + chunkSize);
         const persen = Math.round((sentLines / lines.length) * 100);
         progBar.style.width = persen + '%';
-        progText.innerText = `Terkirim: ${sentLines} / ${lines.length} baris (${persen}%)`;
-        setUploadState(`Mengirim (${persen}%)`, 'warn');
+        progText.innerText = `Terkirim ke ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
+        setUploadState(`Transfer (${persen}%)`, 'warn');
 
-        await sleep(120); // Jeda aman agar Uno selesai menulis tiap halaman Flash
+        await sleep(40);
       }
 
-      // 3. Kirim sinyal END
-      setUploadState('Finalisasi Flash...', 'warn');
-      await sleep(150);
+      // 3. Kirim sinyal END untuk memicu flashing lokal cepat dari RAM ESP32 ke Uno
+      setUploadState('Flashing ke Uno...', 'warn');
+      await sleep(100);
       client.publish(topicStream, 'END', { qos: 1 });
 
       btn.disabled = false;
