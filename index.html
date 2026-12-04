@@ -172,7 +172,6 @@
       });
     }
 
-    // Fungsi kirim dengan jaminan balasan ACK & otomatis kirim ulang jika terlewat
     async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 5) {
       for (let attempt = 1; attempt <= maxRetry; attempt++) {
         lastAck = "";
@@ -220,7 +219,6 @@
       setUploadState('Sinkronisasi Transfer...', 'warn');
       document.getElementById('statusLog').innerText = `Memulai transfer terverifikasi ${file.name} (${lines.length} baris)...`;
 
-      // 1. Kirim START dan tunggu ACK|START dari ESP32
       const startOk = await kirimDanTungguAck(topicStream, 'START', 'ACK|START');
       if (!startOk) {
         setUploadState('Gagal Terhubung', 'off');
@@ -230,7 +228,6 @@
         return;
       }
 
-      // 2. Kirim per 2 baris dan tunggu ACK|<seq> sebelum mengirim paket berikutnya
       const chunkSize = 2;
       let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
@@ -253,7 +250,6 @@
         setUploadState(`Transfer (${persen}%)`, 'warn');
       }
 
-      // 3. Kirim sinyal END|<total_paket>
       setUploadState('Flashing ke Uno...', 'warn');
       client.publish(topicStream, 'END|' + seq, { qos: 0 });
 
