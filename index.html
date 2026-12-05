@@ -13,6 +13,7 @@
     .card { background: var(--card); border-radius: 12px; padding: 18px; border: 1px solid #334155; }
     h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .btn-row-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-top: 8px; }
     .stat { background: #0f172a; padding: 12px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
     .stat-val { font-size: 1.15rem; font-weight: bold; margin-top: 4px; }
     .stat-lbl { font-size: 0.75rem; color: var(--muted); }
@@ -23,8 +24,9 @@
     button { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; background: var(--accent); color: #052e16; transition: 0.2s; }
     button:hover { opacity: 0.9; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.blue { background: var(--blue); color: white; margin-top: 8px; }
-    button.sm { width: auto; padding: 6px 12px; font-size: 0.8rem; }
+    button.blue { background: var(--blue); color: white; }
+    button.warn { background: var(--warn); color: #451a03; }
+    button.sm { width: auto; padding: 6px 10px; font-size: 0.8rem; }
     button.gray { background: #334155; color: var(--text); }
     .log { background: #020617; padding: 12px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; margin-top: 10px; word-break: break-word; min-height: 44px; border: 1px solid #1e293b; }
     .bar-wrap { width: 100%; height: 12px; background: #0f172a; border-radius: 6px; overflow: hidden; margin-top: 12px; border: 1px solid #334155; }
@@ -33,9 +35,11 @@
     .serial-box { background: #020617; color: #4ade80; font-family: 'Consolas', monospace; font-size: 0.82rem; height: 220px; overflow-y: auto; padding: 12px; border-radius: 8px; border: 1px solid #334155; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
     .serial-input-row { display: flex; gap: 8px; margin-top: 10px; }
     .serial-input-row input { margin-bottom: 0; flex: 1; font-family: monospace; }
-    .serial-input-row select { margin-bottom: 0; width: 115px; font-size: 0.8rem; }
-    .serial-input-row button { width: 90px; }
-    .serial-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.8rem; color: var(--muted); }
+    .serial-input-row select { margin-bottom: 0; width: 125px; font-size: 0.8rem; }
+    .serial-input-row button { width: 85px; }
+    .serial-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 0.8rem; color: var(--muted); }
+    .baud-group { display: flex; align-items: center; gap: 6px; }
+    .baud-group select { margin-bottom: 0; width: auto; padding: 5px 10px; font-size: 0.8rem; }
   </style>
 </head>
 <body>
@@ -73,7 +77,10 @@
         <div class="stat"><div class="stat-lbl">Free RAM</div><div class="stat-val" id="ram">- KB</div></div>
       </div>
 
-      <button class="blue" id="btnPingUno" onclick="cekKomunikasiUno()">Cek Koneksi Arduino Uno</button>
+      <div class="btn-row-2">
+        <button class="blue" id="btnPingUno" onclick="cekKomunikasiUno()">Cek Koneksi Uno</button>
+        <button class="warn" id="btnResetUno" onclick="resetArduinoUno()">Reset (RST)</button>
+      </div>
       <div class="log" id="statusLog">Menunggu koneksi ke broker...</div>
     </div>
 
@@ -92,7 +99,7 @@
     <!-- 4. REMOTE SERIAL MONITOR ARDUINO UNO -->
     <div class="card">
       <h2>
-        <span>4. Serial Monitor Uno (115200 baud)</span>
+        <span>4. Serial Monitor Arduino Uno</span>
         <span id="serialStateBadge" class="badge">Aktif</span>
       </h2>
 
@@ -100,7 +107,19 @@
         <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
           <input type="checkbox" id="chkAutoScroll" checked> Auto-scroll
         </label>
-        <button class="sm gray" onclick="clearSerialMonitor()">Bersihkan Layar</button>
+
+        <div class="baud-group">
+          <select id="baudSelect" onchange="ubahBaudrateSerial()">
+            <option value="9600">9600 baud</option>
+            <option value="19200">19200 baud</option>
+            <option value="38400">38400 baud</option>
+            <option value="57600">57600 baud</option>
+            <option value="115200" selected>115200 baud</option>
+            <option value="250000">250000 baud</option>
+          </select>
+          <button class="sm warn" id="btnResetSerial" onclick="resetArduinoUno()" title="Reset Arduino Uno">RST</button>
+          <button class="sm gray" onclick="clearSerialMonitor()">Clear</button>
+        </div>
       </div>
 
       <div class="serial-box" id="serialTerminal"></div>
@@ -161,6 +180,20 @@
       document.getElementById('serialTerminal').textContent = '';
     }
 
+    function ubahBaudrateSerial() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const baud = document.getElementById('baudSelect').value;
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      client.publish(prefix + '/cmd', 'BAUD|' + baud, { qos: 0 });
+    }
+
+    function resetArduinoUno() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      document.getElementById('statusLog').innerText = 'Mengirim sinyal Hardware Reset (RST) ke Arduino Uno...';
+      client.publish(prefix + '/cmd', 'RST_UNO', { qos: 0 });
+    }
+
     function kirimSerialUno() {
       if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
       const input = document.getElementById('serialTxInput');
@@ -199,6 +232,9 @@
         client.subscribe(prefix + '/uno_comm');
         client.subscribe(prefix + '/ack');
         client.subscribe(prefix + '/serial_rx');
+
+        const baud = document.getElementById('baudSelect').value;
+        client.publish(prefix + '/cmd', 'BAUD|' + baud, { qos: 0 });
       });
 
       client.on('message', (topic, message) => {
@@ -272,6 +308,13 @@
       client.publish(prefix + '/cmd', 'PING_UNO', { qos: 0 });
     }
 
+    function setControlsDisabled(state) {
+      document.getElementById('btnUploadHex').disabled = state;
+      document.getElementById('btnPingUno').disabled = state;
+      document.getElementById('btnResetUno').disabled = state;
+      document.getElementById('btnResetSerial').disabled = state;
+    }
+
     async function uploadHexLangsung() {
       if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
       const fileInput = document.getElementById('hexFileInput');
@@ -279,8 +322,6 @@
 
       const prefix = document.getElementById('topicPrefix').value.trim();
       const topicStream = prefix + '/hex_stream';
-      const btn = document.getElementById('btnUploadHex');
-      const btnPing = document.getElementById('btnPingUno');
       const progWrap = document.getElementById('progWrap');
       const progBar = document.getElementById('progBar');
       const progText = document.getElementById('progText');
@@ -291,8 +332,7 @@
 
       if (lines.length === 0) return alert('File .hex tidak valid atau kosong!');
 
-      btn.disabled = true;
-      btnPing.disabled = true;
+      setControlsDisabled(true);
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
       setUploadState('Sinkronisasi Transfer...', 'warn');
@@ -306,8 +346,7 @@
         document.getElementById('serialStateBadge').innerText = 'Aktif';
         document.getElementById('serialStateBadge').className = 'badge';
         document.getElementById('statusLog').innerText = 'Gagal: ESP32 tidak merespons sinyal START.';
-        btn.disabled = false;
-        btnPing.disabled = false;
+        setControlsDisabled(false);
         return;
       }
 
@@ -324,8 +363,7 @@
           document.getElementById('serialStateBadge').innerText = 'Aktif';
           document.getElementById('serialStateBadge').className = 'badge';
           document.getElementById('statusLog').innerText = `Gagal: Blok #${seq} tidak mendapat konfirmasi.`;
-          btn.disabled = false;
-          btnPing.disabled = false;
+          setControlsDisabled(false);
           return;
         }
 
@@ -344,8 +382,7 @@
       await sleep(100);
       client.publish(topicStream, 'END|' + seq, { qos: 0 });
 
-      btn.disabled = false;
-      btnPing.disabled = false;
+      setControlsDisabled(false);
     }
 
     window.onload = connectBroker;
