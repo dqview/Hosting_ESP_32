@@ -133,14 +133,13 @@
         client.subscribe(prefix + '/status');
         client.subscribe(prefix + '/stats');
         client.subscribe(prefix + '/uno_comm');
-        client.subscribe(prefix + '/ack_0');
-        client.subscribe(prefix + '/ack_1');
+        client.subscribe(prefix + '/ack');
       });
 
       client.on('message', (topic, message) => {
         const payload = message.toString();
 
-        if (topic.endsWith('/ack_0') || topic.endsWith('/ack_1')) {
+        if (topic.endsWith('/ack')) {
           lastAck = payload;
           setEspOnline();
         } else if (topic.endsWith('/stats')) {
@@ -179,16 +178,16 @@
       });
     }
 
-    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 8) {
+    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
       for (let attempt = 1; attempt <= maxRetry; attempt++) {
         lastAck = "";
-        client.publish(topic, payload, { qos: 0 });
+        client.publish(topic, payload, { qos: 1 });
         const start = Date.now();
-        while (Date.now() - start < 1500) {
+        while (Date.now() - start < 2000) {
           if (lastAck === expectedAck) return true;
           await sleep(15);
         }
-        await sleep(300);
+        await sleep(250);
       }
       return false;
     }
@@ -198,7 +197,7 @@
       const prefix = document.getElementById('topicPrefix').value.trim();
       setUnoCommState('Memeriksa...', 'warn');
       document.getElementById('statusLog').innerText = 'Meminta ESP32 mengecek sinkronisasi bootloader Arduino Uno...';
-      client.publish(prefix + '/cmd', 'PING_UNO');
+      client.publish(prefix + '/cmd', 'PING_UNO', { qos: 1 });
     }
 
     async function uploadHexLangsung() {
@@ -207,6 +206,7 @@
       if (!fileInput.files.length) return alert('Pilih file .hex terlebih dahulu!');
 
       const prefix = document.getElementById('topicPrefix').value.trim();
+      const topicStream = prefix + '/hex_stream';
       const btn = document.getElementById('btnUploadHex');
       const btnPing = document.getElementById('btnPingUno');
       const progWrap = document.getElementById('progWrap');
@@ -224,9 +224,9 @@
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
       setUploadState('Sinkronisasi Transfer...', 'warn');
-      document.getElementById('statusLog').innerText = `Memulai transfer Dual-Channel ${file.name} (${lines.length} baris)...`;
+      document.getElementById('statusLog').innerText = `Memulai transfer cepat ${file.name} (${lines.length} baris)...`;
 
-      const startOk = await kirimDanTungguAck(prefix + '/hex_stream_0', 'START', 'ACK|START');
+      const startOk = await kirimDanTungguAck(topicStream, 'START', 'ACK|START');
       if (!startOk) {
         setUploadState('Gagal Terhubung', 'off');
         document.getElementById('statusLog').innerText = 'Gagal: ESP32 tidak merespons sinyal START.';
@@ -235,17 +235,16 @@
         return;
       }
 
-      // Kirim 2 baris per paket (~135 byte total) bergantian antara channel 0 & channel 1
-      const chunkSize = 2;
+      // Kirim 15 baris per paket (~660 byte, aman di dalam buffer 2048 byte MQTTClient)
+      const chunkSize = 15;
       let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
-        const targetTopic = (seq % 2 === 0) ? (prefix + '/hex_stream_0') : (prefix + '/hex_stream_1');
         const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
-        const ackOk = await kirimDanTungguAck(targetTopic, chunk, 'ACK|' + seq);
+        const ackOk = await kirimDanTungguAck(topicStream, chunk, 'ACK|' + seq);
 
         if (!ackOk) {
           setUploadState('Transfer Terputus', 'off');
-          document.getElementById('statusLog').innerText = `Gagal: Paket #${seq} tidak mendapat konfirmasi setelah 8x percobaan.`;
+          document.getElementById('statusLog').innerText = `Gagal: Blok #${seq} tidak mendapat konfirmasi.`;
           btn.disabled = false;
           btnPing.disabled = false;
           return;
@@ -258,17 +257,12 @@
         progText.innerText = `Terverifikasi ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
 
-        if (seq % 180 === 0) {
-          document.getElementById('statusLog').innerText = `Mendinginkan jalur broker pada paket #${seq} (1.2 detik)...`;
-          await sleep(1200);
-        } else {
-          await sleep(35);
-        }
+        await sleep(50);
       }
 
       setUploadState('Flashing ke Uno...', 'warn');
-      await sleep(150);
-      client.publish(prefix + '/hex_stream_0', 'END|' + seq, { qos: 0 });
+      await sleep(100);
+      client.publish(topicStream, 'END|' + seq, { qos: 1 });
 
       btn.disabled = false;
       btnPing.disabled = false;
