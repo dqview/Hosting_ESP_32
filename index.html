@@ -88,6 +88,17 @@
     let lastAck = "";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+    function setEspOnline() {
+      const espB = document.getElementById('espBadge');
+      espB.innerText = 'ESP32 Online';
+      espB.className = 'badge';
+      clearTimeout(espTimeout);
+      espTimeout = setTimeout(() => {
+        espB.innerText = 'ESP32 Offline';
+        espB.className = 'badge off';
+      }, 15000);
+    }
+
     function setUploadState(text, type) {
       const el = document.getElementById('uploadStateBadge');
       el.innerText = text;
@@ -130,31 +141,26 @@
 
         if (topic.endsWith('/ack')) {
           lastAck = payload;
+          setEspOnline();
         } else if (topic.endsWith('/stats')) {
           try {
             const d = JSON.parse(payload);
             document.getElementById('c0').innerText = d.c0 + '%';
             document.getElementById('c1').innerText = d.c1 + '%';
             document.getElementById('ram').innerText = Math.round(d.ram / 1024) + ' KB';
-
-            const espB = document.getElementById('espBadge');
-            espB.innerText = 'ESP32 Online';
-            espB.className = 'badge';
-            clearTimeout(espTimeout);
-            espTimeout = setTimeout(() => {
-              espB.innerText = 'ESP32 Offline';
-              espB.className = 'badge off';
-            }, 6000);
+            setEspOnline();
           } catch (e) {}
 
         } else if (topic.endsWith('/uno_comm')) {
           try {
             const u = JSON.parse(payload);
             setUnoCommState(u.msg, u.ok ? 'ok' : 'off');
+            setEspOnline();
           } catch (e) {}
 
         } else if (topic.endsWith('/status')) {
           document.getElementById('statusLog').innerText = payload;
+          setEspOnline();
 
           if (payload.startsWith('Sukses!')) {
             setUploadState('Upload Berhasil', 'ok');
@@ -172,7 +178,7 @@
       });
     }
 
-    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
+    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 8) {
       for (let attempt = 1; attempt <= maxRetry; attempt++) {
         lastAck = "";
         client.publish(topic, payload, { qos: 0 });
@@ -181,7 +187,7 @@
           if (lastAck === expectedAck) return true;
           await sleep(15);
         }
-        await sleep(250);
+        await sleep(300);
       }
       return false;
     }
@@ -229,29 +235,35 @@
         return;
       }
 
-      // Kirim per 2 baris (~130 byte total paket, 100% aman di bawah batas 256 byte PubSubClient)
-      const chunkSize = 2;
+      // Kirim per 1 baris (~89 byte total paket, bebas batas 256 byte hingga ribuan paket)
+      const chunkSize = 1;
       let seq = 0;
       for (let i = 0; i < lines.length; i += chunkSize) {
-        const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
+        const chunk = seq + '|' + lines[i] + '\n';
         const ackOk = await kirimDanTungguAck(topicStream, chunk, 'ACK|' + seq);
 
         if (!ackOk) {
           setUploadState('Transfer Terputus', 'off');
-          document.getElementById('statusLog').innerText = `Gagal: Paket #${seq} tidak mendapat konfirmasi setelah 6x percobaan.`;
+          document.getElementById('statusLog').innerText = `Gagal: Paket #${seq} tidak mendapat konfirmasi setelah 8x percobaan.`;
           btn.disabled = false;
           btnPing.disabled = false;
           return;
         }
 
         seq++;
-        const sentLines = Math.min(lines.length, i + chunkSize);
+        const sentLines = i + 1;
         const persen = Math.round((sentLines / lines.length) * 100);
         progBar.style.width = persen + '%';
         progText.innerText = `Terverifikasi ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
 
-        await sleep(60);
+        // Jeda nafas 1.5 detik setiap 150 paket agar tidak terkena limit 200 paket broker EMQX
+        if (seq % 150 === 0) {
+          document.getElementById('statusLog').innerText = `Mendinginkan jalur broker pada paket #${seq} (1.5 detik)...`;
+          await sleep(1500);
+        } else {
+          await sleep(30);
+        }
       }
 
       setUploadState('Flashing ke Uno...', 'warn');
