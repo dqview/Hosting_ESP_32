@@ -4,56 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ESP32 Cloud AVR Programmer & Serial Monitor</title>
+  <link rel="stylesheet" href="style.css">
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <style>
-    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --blue: #3b82f6; --warn: #f59e0b; --danger: #ef4444; }
-    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
-    body { background: var(--bg); color: var(--text); margin: 0; padding: 16px; display: flex; justify-content: center; }
-    .container { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 16px; }
-    .card { background: var(--card); border-radius: 12px; padding: 18px; border: 1px solid #334155; }
-    h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
-    .grid-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    @media (min-width: 520px) { .grid-stats { grid-template-columns: repeat(5, 1fr); } }
-    .btn-row-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-top: 8px; }
-    .stat { background: #0f172a; padding: 10px 8px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
-    .stat-val { font-size: 1.02rem; font-weight: bold; margin-top: 4px; }
-    .stat-sub { font-size: 0.65rem; color: var(--muted); margin-top: 2px; }
-    .stat-lbl { font-size: 0.72rem; color: var(--muted); }
-    .badge { font-size: 0.75rem; padding: 3px 10px; border-radius: 99px; background: #064e3b; color: #34d399; font-weight: 600; }
-    .badge.off { background: #7f1d1d; color: #fca5a5; }
-    .badge.warn { background: #78350f; color: #fcd34d; }
-    input[type="text"], input[type="password"], input[type="file"], select { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
-    button { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; background: var(--accent); color: #052e16; transition: 0.2s; }
-    button:hover { opacity: 0.9; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.blue { background: var(--blue); color: white; }
-    button.warn { background: var(--warn); color: #451a03; }
-    button.sm { width: auto; padding: 6px 10px; font-size: 0.8rem; }
-    button.gray { background: #334155; color: var(--text); }
-    .log { background: #020617; padding: 12px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; margin-top: 10px; word-break: break-word; min-height: 44px; border: 1px solid #1e293b; }
-    .bar-wrap { width: 100%; height: 12px; background: #0f172a; border-radius: 6px; overflow: hidden; margin-top: 12px; border: 1px solid #334155; }
-    .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.1s; }
-    .status-row { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; margin-bottom: 10px; font-size: 0.85rem; gap: 8px; }
-    .status-row select { margin-bottom: 0; width: auto; max-width: 260px; padding: 6px 10px; font-size: 0.8rem; border-color: #3b82f6; }
-    .serial-box { background: #020617; color: #4ade80; font-family: 'Consolas', monospace; font-size: 0.82rem; height: 220px; overflow-y: auto; padding: 12px; border-radius: 8px; border: 1px solid #334155; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
-    .serial-input-row { display: flex; gap: 8px; margin-top: 10px; }
-    .serial-input-row input { margin-bottom: 0; flex: 1; font-family: monospace; }
-    .serial-input-row select { margin-bottom: 0; width: 125px; font-size: 0.8rem; }
-    .serial-input-row button { width: 85px; }
-    .serial-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 0.8rem; color: var(--muted); }
-    .baud-group { display: flex; align-items: center; gap: 6px; }
-    .baud-group select { margin-bottom: 0; width: auto; padding: 5px 10px; font-size: 0.8rem; }
-    .wifi-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid #334155; display: none; }
-    .wifi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-
-    /* Tabel Pinout ESP32 */
-    .pin-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; background: #0f172a; border-radius: 8px; overflow: hidden; }
-    .pin-table th, .pin-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #1e293b; }
-    .pin-table th { background: #020617; color: var(--accent); font-weight: 600; }
-    .pin-table tr:last-child td { border-bottom: none; }
-    .pin-code { font-family: 'Consolas', monospace; background: #1e293b; color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
-    .pin-note { font-size: 0.78rem; color: var(--muted); margin-top: 10px; line-height: 1.45; background: #0f172a; padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--warn); }
-  </style>
 </head>
 <body>
   <div class="container">
@@ -70,7 +22,7 @@
       </div>
 
       <div class="wifi-panel" id="wifiPanel">
-        <div style="font-size: 0.82rem; color: var(--muted); margin-bottom: 8px;">
+        <div class="wifi-desc">
           Ganti jaringan WiFi ESP32 dari jarak jauh (ESP32 akan otomatis restart):
         </div>
         <div class="wifi-grid">
@@ -89,7 +41,7 @@
       </h2>
 
       <div class="status-row">
-        <span style="color: var(--muted);">Target / Bootloader:</span>
+        <span class="muted-label">Target / Bootloader:</span>
         <select id="flashBaudSelect" onchange="ubahBootloaderBaud()">
           <option value="115200">115200 — Uno / Nano (New)</option>
           <option value="57600">57600 — Nano (Old) / Pro Mini</option>
@@ -97,12 +49,12 @@
       </div>
 
       <div class="status-row">
-        <span style="color: var(--muted);">Komunikasi UART Target:</span>
+        <span class="muted-label">Komunikasi UART Target:</span>
         <span id="unoCommBadge" class="badge warn">Belum Dicek</span>
       </div>
 
       <div class="status-row">
-        <span style="color: var(--muted);">Status Upload Program:</span>
+        <span class="muted-label">Status Upload Program:</span>
         <span id="uploadStateBadge" class="badge">Standby</span>
       </div>
 
@@ -134,7 +86,7 @@
       <div class="bar-wrap" id="progWrap" style="display:none;">
         <div class="bar" id="progBar"></div>
       </div>
-      <div id="progText" style="font-size: 0.8rem; color: var(--muted); margin-top: 6px; text-align: right;"></div>
+      <div id="progText" class="prog-text"></div>
     </div>
 
     <!-- 4. REMOTE SERIAL MONITOR -->
@@ -145,7 +97,7 @@
       </h2>
 
       <div class="serial-toolbar">
-        <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
+        <label class="scroll-label">
           <input type="checkbox" id="chkAutoScroll" checked> Auto-scroll
         </label>
 
@@ -237,312 +189,6 @@
     </div>
   </div>
 
-  <script>
-    let client = null;
-    let espTimeout = null;
-    let lastAck = "";
-    let bootBaudSynced = false;
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-    function toggleWifiPanel() {
-      const p = document.getElementById('wifiPanel');
-      p.style.display = (p.style.display === 'block') ? 'none' : 'block';
-    }
-
-    function togglePinoutPanel() {
-      const body = document.getElementById('pinoutBody');
-      const btn = document.getElementById('btnTogglePinout');
-      if (body.style.display === 'none') {
-        body.style.display = 'block';
-        btn.innerText = 'Sembunyikan';
-      } else {
-        body.style.display = 'none';
-        btn.innerText = 'Tampilkan';
-      }
-    }
-
-    function kirimPengaturanWifi() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const ssid = document.getElementById('newWifiSsid').value.trim();
-      const pass = document.getElementById('newWifiPass').value;
-      if (!ssid) return alert('Masukkan nama WiFi (SSID) baru!');
-      if (!confirm(`Ganti WiFi ESP32 ke "${ssid}" dan restart ESP32 sekarang?`)) return;
-
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      client.publish(prefix + '/cmd', `WIFI|${ssid}|${pass}`, { qos: 0 });
-      document.getElementById('statusLog').innerText = `Perintah ganti WiFi ke "${ssid}" terkirim. Menunggu ESP32 restart...`;
-      document.getElementById('wifiPanel').style.display = 'none';
-    }
-
-    function ubahBootloaderBaud() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const fBaud = document.getElementById('flashBaudSelect').value;
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      client.publish(prefix + '/cmd', 'FLASH_BAUD|' + fBaud, { qos: 0 });
-    }
-
-    function setEspOnline() {
-      const espB = document.getElementById('espBadge');
-      espB.innerText = 'ESP32 Online';
-      espB.className = 'badge';
-      clearTimeout(espTimeout);
-      espTimeout = setTimeout(() => {
-        espB.innerText = 'ESP32 Offline';
-        espB.className = 'badge off';
-        bootBaudSynced = false;
-      }, 15000);
-    }
-
-    function setUploadState(text, type) {
-      const el = document.getElementById('uploadStateBadge');
-      el.innerText = text;
-      el.className = 'badge' + (type === 'warn' ? ' warn' : type === 'off' ? ' off' : '');
-    }
-
-    function setUnoCommState(text, type) {
-      const el = document.getElementById('unoCommBadge');
-      el.innerText = text;
-      el.className = 'badge' + (type === 'warn' ? ' warn' : type === 'off' ? ' off' : '');
-    }
-
-    function appendSerial(text) {
-      const term = document.getElementById('serialTerminal');
-      term.textContent += text;
-      if (term.textContent.length > 25000) {
-        term.textContent = term.textContent.slice(-20000);
-      }
-      if (document.getElementById('chkAutoScroll').checked) {
-        term.scrollTop = term.scrollHeight;
-      }
-    }
-
-    function clearSerialMonitor() {
-      document.getElementById('serialTerminal').textContent = '';
-    }
-
-    function ubahBaudrateSerial() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const baud = document.getElementById('baudSelect').value;
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      client.publish(prefix + '/cmd', 'BAUD|' + baud, { qos: 0 });
-    }
-
-    function resetArduinoUno() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      document.getElementById('statusLog').innerText = 'Mengirim sinyal Hardware Reset (RST) ke target...';
-      client.publish(prefix + '/cmd', 'RST_UNO', { qos: 0 });
-    }
-
-    function kirimSerialUno() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const input = document.getElementById('serialTxInput');
-      const ending = document.getElementById('lineEnding').value
-        .replace('\\n', '\n')
-        .replace('\\r', '\r');
-      const msg = input.value + ending;
-      if (!msg) return;
-
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      client.publish(prefix + '/serial_tx', msg, { qos: 0 });
-      input.value = '';
-    }
-
-    function connectBroker() {
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      if (!prefix) return alert('Isi prefix topik terlebih dahulu!');
-      if (client) client.end();
-
-      const badge = document.getElementById('mqttBadge');
-      badge.innerText = 'Menghubungkan...';
-      badge.className = 'badge warn';
-      bootBaudSynced = false;
-
-      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-        clientId: 'WebGH_' + Math.random().toString(16).substr(2, 6),
-        clean: true,
-        reconnectPeriod: 3000
-      });
-
-      client.on('connect', () => {
-        badge.innerText = 'Terhubung';
-        badge.className = 'badge';
-        document.getElementById('statusLog').innerText = 'Terhubung ke broker! Menunggu sinyal ESP32...';
-        client.subscribe(prefix + '/status');
-        client.subscribe(prefix + '/stats');
-        client.subscribe(prefix + '/uno_comm');
-        client.subscribe(prefix + '/ack');
-        client.subscribe(prefix + '/serial_rx');
-
-        const baud = document.getElementById('baudSelect').value;
-        client.publish(prefix + '/cmd', 'BAUD|' + baud, { qos: 0 });
-      });
-
-      client.on('message', (topic, message) => {
-        const payload = message.toString();
-
-        if (topic.endsWith('/serial_rx')) {
-          appendSerial(payload);
-          setEspOnline();
-        } else if (topic.endsWith('/ack')) {
-          lastAck = payload;
-          setEspOnline();
-        } else if (topic.endsWith('/stats')) {
-          try {
-            const d = JSON.parse(payload);
-            document.getElementById('c0').innerText = d.c0 + '%';
-            document.getElementById('c1').innerText = d.c1 + '%';
-            if (d.temp !== undefined) {
-              document.getElementById('temp').innerText = d.temp + '°C';
-            }
-            document.getElementById('ram').innerText = Math.round(d.ram / 1024) + ' KB';
-            if (d.rom !== undefined) {
-              const freeRomKB = Math.round(d.rom / 1024);
-              document.getElementById('rom').innerText = freeRomKB + ' KB';
-              if (d.rom_used !== undefined) {
-                const usedRomKB = Math.round(d.rom_used / 1024);
-                document.getElementById('romSub').innerText = `Terpakai ${usedRomKB} KB`;
-              }
-            }
-            if (d.f_baud !== undefined && !bootBaudSynced) {
-              document.getElementById('flashBaudSelect').value = String(d.f_baud);
-              bootBaudSynced = true;
-            }
-            setEspOnline();
-          } catch (e) {}
-
-        } else if (topic.endsWith('/uno_comm')) {
-          try {
-            const u = JSON.parse(payload);
-            setUnoCommState(u.msg, u.ok ? 'ok' : 'off');
-            setEspOnline();
-          } catch (e) {}
-
-        } else if (topic.endsWith('/status')) {
-          document.getElementById('statusLog').innerText = payload;
-          setEspOnline();
-
-          if (payload.startsWith('Sukses!')) {
-            setUploadState('Upload Berhasil', 'ok');
-            document.getElementById('serialStateBadge').innerText = 'Aktif';
-            document.getElementById('serialStateBadge').className = 'badge';
-          } else if (payload.startsWith('Gagal') || payload.startsWith('Error')) {
-            setUploadState('Upload Gagal', 'off');
-            document.getElementById('serialStateBadge').innerText = 'Aktif';
-            document.getElementById('serialStateBadge').className = 'badge';
-          } else if (payload.includes('Memulai flashing')) {
-            setUploadState('Menulis ke Flash...', 'warn');
-          }
-        }
-      });
-
-      client.on('close', () => {
-        badge.innerText = 'Terputus';
-        badge.className = 'badge off';
-      });
-    }
-
-    async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
-      for (let attempt = 1; attempt <= maxRetry; attempt++) {
-        lastAck = "";
-        client.publish(topic, payload, { qos: 0 });
-        const start = Date.now();
-        while (Date.now() - start < 2000) {
-          if (lastAck === expectedAck) return true;
-          await sleep(15);
-        }
-        await sleep(250);
-      }
-      return false;
-    }
-
-    function cekKomunikasiUno() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      setUnoCommState('Memeriksa...', 'warn');
-      document.getElementById('statusLog').innerText = 'Meminta ESP32 mengecek sinkronisasi bootloader...';
-      client.publish(prefix + '/cmd', 'PING_UNO', { qos: 0 });
-    }
-
-    function setControlsDisabled(state) {
-      document.getElementById('btnUploadHex').disabled = state;
-      document.getElementById('btnPingUno').disabled = state;
-      document.getElementById('btnResetUno').disabled = state;
-      document.getElementById('btnResetSerial').disabled = state;
-      document.getElementById('flashBaudSelect').disabled = state;
-    }
-
-    async function uploadHexLangsung() {
-      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
-      const fileInput = document.getElementById('hexFileInput');
-      if (!fileInput.files.length) return alert('Pilih file .hex terlebih dahulu!');
-
-      const prefix = document.getElementById('topicPrefix').value.trim();
-      const topicStream = prefix + '/hex_stream';
-      const progWrap = document.getElementById('progWrap');
-      const progBar = document.getElementById('progBar');
-      const progText = document.getElementById('progText');
-
-      const file = fileInput.files[0];
-      const text = await file.text();
-      const lines = text.split(/\r?\n/).filter(l => l.trim().startsWith(':'));
-
-      if (lines.length === 0) return alert('File .hex tidak valid atau kosong!');
-
-      setControlsDisabled(true);
-      progWrap.style.display = 'block';
-      progBar.style.width = '0%';
-      setUploadState('Sinkronisasi Transfer...', 'warn');
-      document.getElementById('serialStateBadge').innerText = 'Dijeda (Upload)';
-      document.getElementById('serialStateBadge').className = 'badge warn';
-      document.getElementById('statusLog').innerText = `Memulai transfer cepat ${file.name} (${lines.length} baris)...`;
-
-      const startOk = await kirimDanTungguAck(topicStream, 'START', 'ACK|START');
-      if (!startOk) {
-        setUploadState('Gagal Terhubung', 'off');
-        document.getElementById('serialStateBadge').innerText = 'Aktif';
-        document.getElementById('serialStateBadge').className = 'badge';
-        document.getElementById('statusLog').innerText = 'Gagal: ESP32 tidak merespons sinyal START.';
-        setControlsDisabled(false);
-        return;
-      }
-
-      const chunkSize = 15;
-      let seq = 0;
-      const tStart = Date.now();
-
-      for (let i = 0; i < lines.length; i += chunkSize) {
-        const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
-        const ackOk = await kirimDanTungguAck(topicStream, chunk, 'ACK|' + seq);
-
-        if (!ackOk) {
-          setUploadState('Transfer Terputus', 'off');
-          document.getElementById('serialStateBadge').innerText = 'Aktif';
-          document.getElementById('serialStateBadge').className = 'badge';
-          document.getElementById('statusLog').innerText = `Gagal: Blok #${seq} tidak mendapat konfirmasi.`;
-          setControlsDisabled(false);
-          return;
-        }
-
-        seq++;
-        const sentLines = Math.min(lines.length, i + chunkSize);
-        const persen = Math.round((sentLines / lines.length) * 100);
-        const elapsedSec = ((Date.now() - tStart) / 1000).toFixed(1);
-        progBar.style.width = persen + '%';
-        progText.innerText = `Terverifikasi: ${sentLines} / ${lines.length} baris (${persen}%) — ${elapsedSec}s`;
-        setUploadState(`Transfer (${persen}%)`, 'warn');
-
-        await sleep(50);
-      }
-
-      setUploadState('Flashing ke Target...', 'warn');
-      await sleep(100);
-      client.publish(topicStream, 'END|' + seq, { qos: 0 });
-
-      setControlsDisabled(false);
-    }
-
-    window.onload = connectBroker;
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>
