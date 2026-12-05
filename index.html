@@ -89,12 +89,27 @@
       <div id="progText" class="prog-text"></div>
     </div>
 
-    <!-- 4. REMOTE SERIAL MONITOR -->
+    <!-- 4. REMOTE SERIAL MONITOR & PLOTTER -->
     <div class="card">
       <h2>
-        <span>4. Serial Monitor Target AVR</span>
-        <span id="serialStateBadge" class="badge">Aktif</span>
+        <span>4. Serial Monitor & Plotter</span>
+        <span id="serialStateBadge" class="badge off">Nonaktif</span>
       </h2>
+
+      <!-- Sakelar Utama Aliran Data Serial (Hemat Kuota) -->
+      <div class="status-row" style="border-color: #334155;">
+        <label class="switch-label">
+          <input type="checkbox" id="chkEnableSerial" onchange="toggleSerialStream()">
+          <span>Aktifkan Penerimaan Data Serial (Monitor & Plotter)</span>
+        </label>
+      </div>
+
+      <!-- Tab Pemilih Tampilan: Monitor Teks / Grafik Plotter / Keduanya -->
+      <div class="view-tabs">
+        <button class="tab-btn active" id="tabBoth" onclick="setSerialView('both')">Monitor + Plotter</button>
+        <button class="tab-btn" id="tabMon" onclick="setSerialView('monitor')">Monitor Saja</button>
+        <button class="tab-btn" id="tabPlot" onclick="setSerialView('plotter')">Plotter Saja</button>
+      </div>
 
       <div class="serial-toolbar">
         <label class="scroll-label">
@@ -111,11 +126,26 @@
             <option value="250000">250000 baud</option>
           </select>
           <button class="sm warn" id="btnResetSerial" onclick="resetArduinoUno()" title="Reset Board">RST</button>
-          <button class="sm gray" onclick="clearSerialMonitor()">Clear</button>
+          <button class="sm gray" onclick="clearAllSerial()">Clear</button>
         </div>
       </div>
 
-      <div class="serial-box" id="serialTerminal"></div>
+      <!-- PANEL SERIAL PLOTTER -->
+      <div id="plotterSection" class="plotter-wrap">
+        <div class="plotter-header">
+          <div id="plotterLegend" class="plotter-legend">Menunggu data angka (contoh: <code>512, 3.3</code> atau <code>Suhu:28.5</code>)...</div>
+          <div class="plotter-actions">
+            <button class="sm gray" id="btnPausePlot" onclick="togglePausePlot()">Pause</button>
+            <button class="sm gray" onclick="clearPlotter()">Reset Grafik</button>
+          </div>
+        </div>
+        <canvas id="plotterCanvas" width="600" height="210"></canvas>
+      </div>
+
+      <!-- PANEL SERIAL MONITOR TEKS -->
+      <div id="monitorSection">
+        <div class="serial-box" id="serialTerminal"></div>
+      </div>
 
       <div class="serial-input-row">
         <input type="text" id="serialTxInput" placeholder="Kirim pesan ke board..." onkeydown="if(event.key==='Enter') kirimSerialUno()">
@@ -163,6 +193,11 @@
               <td>Pulsa Reset (RST)</td>
               <td>Pin <b>RESET</b></td>
               <td>Pin <b>DTR / GRN</b></td>
+            </tr>
+            <tr>
+              <td><span class="pin-code">GPIO 23</span></td>
+              <td>LED Indikator Comm</td>
+              <td colspan="2">Anoda (+) LED via Resistor <b>220Ω–330Ω</b> ke GND</td>
             </tr>
             <tr>
               <td><span class="pin-code">GND</span></td>
