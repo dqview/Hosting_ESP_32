@@ -181,7 +181,7 @@
     async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
       for (let attempt = 1; attempt <= maxRetry; attempt++) {
         lastAck = "";
-        client.publish(topic, payload, { qos: 1 });
+        client.publish(topic, payload, { qos: 0 });
         const start = Date.now();
         while (Date.now() - start < 2000) {
           if (lastAck === expectedAck) return true;
@@ -197,7 +197,7 @@
       const prefix = document.getElementById('topicPrefix').value.trim();
       setUnoCommState('Memeriksa...', 'warn');
       document.getElementById('statusLog').innerText = 'Meminta ESP32 mengecek sinkronisasi bootloader Arduino Uno...';
-      client.publish(prefix + '/cmd', 'PING_UNO', { qos: 1 });
+      client.publish(prefix + '/cmd', 'PING_UNO', { qos: 0 });
     }
 
     async function uploadHexLangsung() {
@@ -235,9 +235,11 @@
         return;
       }
 
-      // Kirim 15 baris per paket (~660 byte, aman di dalam buffer 2048 byte MQTTClient)
+      // Kirim 15 baris per paket (~660 byte, aman di dalam buffer 2048 byte PubSubClient)
       const chunkSize = 15;
       let seq = 0;
+      const tStart = Date.now();
+
       for (let i = 0; i < lines.length; i += chunkSize) {
         const chunk = seq + '|' + lines.slice(i, i + chunkSize).join('\n') + '\n';
         const ackOk = await kirimDanTungguAck(topicStream, chunk, 'ACK|' + seq);
@@ -253,8 +255,9 @@
         seq++;
         const sentLines = Math.min(lines.length, i + chunkSize);
         const persen = Math.round((sentLines / lines.length) * 100);
+        const elapsedSec = ((Date.now() - tStart) / 1000).toFixed(1);
         progBar.style.width = persen + '%';
-        progText.innerText = `Terverifikasi ESP32: ${sentLines} / ${lines.length} baris (${persen}%)`;
+        progText.innerText = `Terverifikasi: ${sentLines} / ${lines.length} baris (${persen}%) — ${elapsedSec}s`;
         setUploadState(`Transfer (${persen}%)`, 'warn');
 
         await sleep(50);
@@ -262,7 +265,7 @@
 
       setUploadState('Flashing ke Uno...', 'warn');
       await sleep(100);
-      client.publish(topicStream, 'END|' + seq, { qos: 1 });
+      client.publish(topicStream, 'END|' + seq, { qos: 0 });
 
       btn.disabled = false;
       btnPing.disabled = false;
