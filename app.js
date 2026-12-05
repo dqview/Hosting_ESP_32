@@ -1,5 +1,6 @@
 let client = null;
 let espTimeout = null;
+let webPingInterval = null;
 let lastAck = "";
 let bootBaudSynced = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -112,6 +113,7 @@ function connectBroker() {
   const prefix = document.getElementById('topicPrefix').value.trim();
   if (!prefix) return alert('Isi prefix topik terlebih dahulu!');
   if (client) client.end();
+  clearInterval(webPingInterval);
 
   const badge = document.getElementById('mqttBadge');
   badge.innerText = 'Menghubungkan...';
@@ -127,12 +129,21 @@ function connectBroker() {
   client.on('connect', () => {
     badge.innerText = 'Terhubung';
     badge.className = 'badge';
-    document.getElementById('statusLog').innerText = 'Terhubung ke broker! Menunggu sinyal ESP32...';
+    document.getElementById('statusLog').innerText = 'Terhubung ke broker! Mengaktifkan aliran data dari ESP32...';
     client.subscribe(prefix + '/status');
     client.subscribe(prefix + '/stats');
     client.subscribe(prefix + '/uno_comm');
     client.subscribe(prefix + '/ack');
     client.subscribe(prefix + '/serial_rx');
+
+    // Beri tahu ESP32 bahwa web aktif dibuka, lalu kirim heartbeat tiap 5 detik
+    client.publish(prefix + '/cmd', 'WEB_PING', { qos: 0 });
+    clearInterval(webPingInterval);
+    webPingInterval = setInterval(() => {
+      if (client && client.connected && !document.hidden) {
+        client.publish(prefix + '/cmd', 'WEB_PING', { qos: 0 });
+      }
+    }, 5000);
 
     const baud = document.getElementById('baudSelect').value;
     client.publish(prefix + '/cmd', 'BAUD|' + baud, { qos: 0 });
@@ -199,8 +210,25 @@ function connectBroker() {
   client.on('close', () => {
     badge.innerText = 'Terputus';
     badge.className = 'badge off';
+    clearInterval(webPingInterval);
   });
 }
+
+// Langsung aktifkan kembali aliran data saat pengguna kembali membuka tab browser
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && client && client.connected) {
+    const prefix = document.getElementById('topicPrefix').value.trim();
+    client.publish(prefix + '/cmd', 'WEB_PING', { qos: 0 });
+  }
+});
+
+// Beri tahu ESP32 saat halaman web ditutup
+window.addEventListener('beforeunload', () => {
+  if (client && client.connected) {
+    const prefix = document.getElementById('topicPrefix').value.trim();
+    client.publish(prefix + '/cmd', 'WEB_OFF', { qos: 0 });
+  }
+});
 
 async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
   for (let attempt = 1; attempt <= maxRetry; attempt++) {
