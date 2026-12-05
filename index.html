@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ESP32 Cloud Uno Programmer</title>
+  <title>ESP32 Cloud Uno Programmer & Serial Monitor</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --blue: #3b82f6; --warn: #f59e0b; --danger: #ef4444; }
     * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
     body { background: var(--bg); color: var(--text); margin: 0; padding: 16px; display: flex; justify-content: center; }
-    .container { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 16px; }
+    .container { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 16px; }
     .card { background: var(--card); border-radius: 12px; padding: 18px; border: 1px solid #334155; }
     h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -19,15 +19,23 @@
     .badge { font-size: 0.75rem; padding: 3px 10px; border-radius: 99px; background: #064e3b; color: #34d399; font-weight: 600; }
     .badge.off { background: #7f1d1d; color: #fca5a5; }
     .badge.warn { background: #78350f; color: #fcd34d; }
-    input[type="text"], input[type="file"] { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
+    input[type="text"], input[type="file"], select { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
     button { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; background: var(--accent); color: #052e16; transition: 0.2s; }
     button:hover { opacity: 0.9; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.blue { background: var(--blue); color: white; margin-top: 8px; }
+    button.sm { width: auto; padding: 6px 12px; font-size: 0.8rem; }
+    button.gray { background: #334155; color: var(--text); }
     .log { background: #020617; padding: 12px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; margin-top: 10px; word-break: break-word; min-height: 44px; border: 1px solid #1e293b; }
     .bar-wrap { width: 100%; height: 12px; background: #0f172a; border-radius: 6px; overflow: hidden; margin-top: 12px; border: 1px solid #334155; }
     .bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.1s; }
     .status-row { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; margin-bottom: 10px; font-size: 0.85rem; }
+    .serial-box { background: #020617; color: #4ade80; font-family: 'Consolas', monospace; font-size: 0.82rem; height: 220px; overflow-y: auto; padding: 12px; border-radius: 8px; border: 1px solid #334155; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+    .serial-input-row { display: flex; gap: 8px; margin-top: 10px; }
+    .serial-input-row input { margin-bottom: 0; flex: 1; font-family: monospace; }
+    .serial-input-row select { margin-bottom: 0; width: 115px; font-size: 0.8rem; }
+    .serial-input-row button { width: 90px; }
+    .serial-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.8rem; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -80,6 +88,33 @@
       </div>
       <div id="progText" style="font-size: 0.8rem; color: var(--muted); margin-top: 6px; text-align: right;"></div>
     </div>
+
+    <!-- 4. REMOTE SERIAL MONITOR ARDUINO UNO -->
+    <div class="card">
+      <h2>
+        <span>4. Serial Monitor Uno (115200 baud)</span>
+        <span id="serialStateBadge" class="badge">Aktif</span>
+      </h2>
+
+      <div class="serial-toolbar">
+        <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
+          <input type="checkbox" id="chkAutoScroll" checked> Auto-scroll
+        </label>
+        <button class="sm gray" onclick="clearSerialMonitor()">Bersihkan Layar</button>
+      </div>
+
+      <div class="serial-box" id="serialTerminal"></div>
+
+      <div class="serial-input-row">
+        <input type="text" id="serialTxInput" placeholder="Kirim pesan ke Arduino Uno..." onkeydown="if(event.key==='Enter') kirimSerialUno()">
+        <select id="lineEnding">
+          <option value="\n">Newline (\n)</option>
+          <option value="\r\n">Both NL & CR</option>
+          <option value="">No line ending</option>
+        </select>
+        <button class="blue" style="margin-top:0;" onclick="kirimSerialUno()">Kirim</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -111,6 +146,35 @@
       el.className = 'badge' + (type === 'warn' ? ' warn' : type === 'off' ? ' off' : '');
     }
 
+    function appendSerial(text) {
+      const term = document.getElementById('serialTerminal');
+      term.textContent += text;
+      if (term.textContent.length > 25000) {
+        term.textContent = term.textContent.slice(-20000);
+      }
+      if (document.getElementById('chkAutoScroll').checked) {
+        term.scrollTop = term.scrollHeight;
+      }
+    }
+
+    function clearSerialMonitor() {
+      document.getElementById('serialTerminal').textContent = '';
+    }
+
+    function kirimSerialUno() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const input = document.getElementById('serialTxInput');
+      const ending = document.getElementById('lineEnding').value
+        .replace('\\n', '\n')
+        .replace('\\r', '\r');
+      const msg = input.value + ending;
+      if (!msg) return;
+
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      client.publish(prefix + '/serial_tx', msg, { qos: 0 });
+      input.value = '';
+    }
+
     function connectBroker() {
       const prefix = document.getElementById('topicPrefix').value.trim();
       if (!prefix) return alert('Isi prefix topik terlebih dahulu!');
@@ -134,12 +198,16 @@
         client.subscribe(prefix + '/stats');
         client.subscribe(prefix + '/uno_comm');
         client.subscribe(prefix + '/ack');
+        client.subscribe(prefix + '/serial_rx');
       });
 
       client.on('message', (topic, message) => {
         const payload = message.toString();
 
-        if (topic.endsWith('/ack')) {
+        if (topic.endsWith('/serial_rx')) {
+          appendSerial(payload);
+          setEspOnline();
+        } else if (topic.endsWith('/ack')) {
           lastAck = payload;
           setEspOnline();
         } else if (topic.endsWith('/stats')) {
@@ -164,8 +232,12 @@
 
           if (payload.startsWith('Sukses!')) {
             setUploadState('Upload Berhasil', 'ok');
+            document.getElementById('serialStateBadge').innerText = 'Aktif';
+            document.getElementById('serialStateBadge').className = 'badge';
           } else if (payload.startsWith('Gagal') || payload.startsWith('Error')) {
             setUploadState('Upload Gagal', 'off');
+            document.getElementById('serialStateBadge').innerText = 'Aktif';
+            document.getElementById('serialStateBadge').className = 'badge';
           } else if (payload.includes('Memulai flashing')) {
             setUploadState('Menulis ke Flash Uno...', 'warn');
           }
@@ -224,18 +296,21 @@
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
       setUploadState('Sinkronisasi Transfer...', 'warn');
+      document.getElementById('serialStateBadge').innerText = 'Dijeda (Upload)';
+      document.getElementById('serialStateBadge').className = 'badge warn';
       document.getElementById('statusLog').innerText = `Memulai transfer cepat ${file.name} (${lines.length} baris)...`;
 
       const startOk = await kirimDanTungguAck(topicStream, 'START', 'ACK|START');
       if (!startOk) {
         setUploadState('Gagal Terhubung', 'off');
+        document.getElementById('serialStateBadge').innerText = 'Aktif';
+        document.getElementById('serialStateBadge').className = 'badge';
         document.getElementById('statusLog').innerText = 'Gagal: ESP32 tidak merespons sinyal START.';
         btn.disabled = false;
         btnPing.disabled = false;
         return;
       }
 
-      // Kirim 15 baris per paket (~660 byte, aman di dalam buffer 2048 byte PubSubClient)
       const chunkSize = 15;
       let seq = 0;
       const tStart = Date.now();
@@ -246,6 +321,8 @@
 
         if (!ackOk) {
           setUploadState('Transfer Terputus', 'off');
+          document.getElementById('serialStateBadge').innerText = 'Aktif';
+          document.getElementById('serialStateBadge').className = 'badge';
           document.getElementById('statusLog').innerText = `Gagal: Blok #${seq} tidak mendapat konfirmasi.`;
           btn.disabled = false;
           btnPing.disabled = false;
