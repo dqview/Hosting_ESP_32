@@ -5,6 +5,15 @@ let lastAck = "";
 let bootBaudSynced = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// =========================================================================
+// STATE & KONFIGURASI SERIAL PLOTTER
+// =========================================================================
+const PLOT_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#a855f7', '#06b6d4'];
+const MAX_PLOT_POINTS = 120;
+let plotSeries = []; // [{ name: 'Ch 1', data: [val1, val2, ...] }]
+let plotLineBuffer = "";
+let isPlotPaused = false;
+
 function toggleWifiPanel() {
   const p = document.getElementById('wifiPanel');
   p.style.display = (p.style.display === 'block') ? 'none' : 'block';
@@ -66,6 +75,47 @@ function setUnoCommState(text, type) {
   el.className = 'badge' + (type === 'warn' ? ' warn' : type === 'off' ? ' off' : '');
 }
 
+// =========================================================================
+// KONTROL SAKELAR & TAMPILAN SERIAL MONITOR + PLOTTER
+// =========================================================================
+function toggleSerialStream() {
+  const isEnabled = document.getElementById('chkEnableSerial').checked;
+  const badge = document.getElementById('serialStateBadge');
+
+  if (isEnabled) {
+    badge.innerText = 'Aktif';
+    badge.className = 'badge';
+  } else {
+    badge.innerText = 'Nonaktif';
+    badge.className = 'badge off';
+  }
+
+  if (client && client.connected) {
+    const prefix = document.getElementById('topicPrefix').value.trim();
+    client.publish(prefix + '/cmd', 'SERIAL_EN|' + (isEnabled ? '1' : '0'), { qos: 0 });
+  }
+}
+
+function setSerialView(mode) {
+  const plotSec = document.getElementById('plotterSection');
+  const monSec = document.getElementById('monitorSection');
+  document.getElementById('tabBoth').classList.toggle('active', mode === 'both');
+  document.getElementById('tabMon').classList.toggle('active', mode === 'monitor');
+  document.getElementById('tabPlot').classList.toggle('active', mode === 'plotter');
+
+  if (mode === 'both') {
+    plotSec.style.display = 'block';
+    monSec.style.display = 'block';
+  } else if (mode === 'monitor') {
+    plotSec.style.display = 'none';
+    monSec.style.display = 'block';
+  } else {
+    plotSec.style.display = 'block';
+    monSec.style.display = 'none';
+  }
+  drawPlotter();
+}
+
 function appendSerial(text) {
   const term = document.getElementById('serialTerminal');
   term.textContent += text;
@@ -75,10 +125,190 @@ function appendSerial(text) {
   if (document.getElementById('chkAutoScroll').checked) {
     term.scrollTop = term.scrollHeight;
   }
+
+  // Teruskan potongan baris ke parser grafik plotter
+  prosesDataPlotter(text);
 }
 
-function clearSerialMonitor() {
+function clearAllSerial() {
   document.getElementById('serialTerminal').textContent = '';
+  clearPlotter();
+}
+
+function togglePausePlot() {
+  isPlotPaused = !isPlotPaused;
+  document.getElementById('btnPausePlot').innerText = isPlotPaused ? 'Resume' : 'Pause';
+}
+
+function clearPlotter() {
+  plotSeries = [];
+  plotLineBuffer = "";
+  document.getElementById('plotterLegend').innerHTML = 'Menunggu data angka (contoh: <code>512, 3.3</code> atau <code>Suhu:28.5</code>)...';
+  drawPlotter();
+}
+
+function prosesDataPlotter(chunk) {
+  if (isPlotPaused) return;
+  plotLineBuffer += chunk;
+  const lines = plotLineBuffer.split(/\r?\n/);
+  plotLineBuffer = lines.pop(); // Simpan sisa baris yang belum selesai (\n)
+
+  let updated = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Pisahkan berdasarkan koma, tab, atau spasi
+    const tokens = line.split(/[\s,;\t]+/).filter(Boolean);
+    const parsedItems = [];
+
+    for (let idx = 0; idx < tokens.length; idx++) {
+      const tok = tokens[idx];
+      let label = null;
+      let numStr = tok;
+
+      if (tok.includes(':')) {
+        const parts = tok.split(':');
+        if (parts.length === 2 && parts[1] !== '') {
+          label = parts[0].trim();
+          numStr = parts[1].trim();
+        }
+      }
+
+      const val = parseFloat(numStr);
+      if (!isNaN(val) && isFinite(val)) {
+        parsedItems.push({ label, val });
+      }
+    }
+
+    if (parsedItems.length > 0) {
+      updated = true;
+      const channelCount = Math.min(parsedItems.length, 6);
+
+      for (let ch = 0; ch < channelCount; ch++) {
+        if (!plotSeries[ch]) {
+          plotSeries[ch] = {
+            name: parsedItems[ch].label || `Ch ${ch + 1}`,
+            data: []
+          };
+        } else if (parsedItems[ch].label) {
+          plotSeries[ch].name = parsedItems[ch].label;
+        }
+
+        plotSeries[ch].data.push(parsedItems[ch].val);
+        if (plotSeries[ch].data.length > MAX_PLOT_POINTS) {
+          plotSeries[ch].data.shift();
+        }
+      }
+    }
+  }
+
+  if (updated) {
+    updatePlotterLegend();
+    drawPlotter();
+  }
+}
+
+function updatePlotterLegend() {
+  const legendEl = document.getElementById('plotterLegend');
+  if (plotSeries.length === 0) return;
+
+  legendEl.innerHTML = plotSeries.map((s, idx) => {
+    const color = PLOT_COLORS[idx % PLOT_COLORS.length];
+    const lastVal = s.data.length > 0 ? s.data[s.data.length - 1] : '-';
+    return `<span class="legend-item"><span class="legend-dot" style="background:${color}"></span>${s.name}: <b>${lastVal}</b></span>`;
+  }).join('');
+}
+
+function drawPlotter() {
+  const canvas = document.getElementById('plotterCanvas');
+  if (!canvas || canvas.offsetParent === null) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+  }
+
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  const w = rect.width;
+  const h = rect.height;
+  const padLeft = 48;
+  const padRight = 12;
+  const padTop = 14;
+  const padBottom = 18;
+  const plotW = w - padLeft - padRight;
+  const plotH = h - padTop - padBottom;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Cari nilai minimum & maksimum seluruh kanal untuk auto-scale Y
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  for (const s of plotSeries) {
+    for (const v of s.data) {
+      if (v < minVal) minVal = v;
+      if (v > maxVal) maxVal = v;
+    }
+  }
+
+  if (!isFinite(minVal) || !isFinite(maxVal)) {
+    minVal = 0;
+    maxVal = 1023;
+  } else if (minVal === maxVal) {
+    minVal -= 1;
+    maxVal += 1;
+  } else {
+    const margin = (maxVal - minVal) * 0.08;
+    minVal -= margin;
+    maxVal += margin;
+  }
+
+  // Gambar grid horizontal & label skala sumbu Y
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '10px Consolas, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+
+  const gridLines = 4;
+  for (let i = 0; i <= gridLines; i++) {
+    const ratio = i / gridLines;
+    const y = padTop + ratio * plotH;
+    const valLabel = maxVal - ratio * (maxVal - minVal);
+
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(w - padRight, y);
+    ctx.stroke();
+
+    ctx.fillText(valLabel.toFixed(Math.abs(valLabel) >= 100 ? 0 : 2), padLeft - 6, y);
+  }
+
+  // Gambar kurva tiap kanal
+  plotSeries.forEach((s, idx) => {
+    if (s.data.length < 2) return;
+    ctx.strokeStyle = PLOT_COLORS[idx % PLOT_COLORS.length];
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+
+    s.data.forEach((val, i) => {
+      const x = padLeft + (i / (MAX_PLOT_POINTS - 1)) * plotW;
+      const normY = (val - minVal) / (maxVal - minVal);
+      const y = padTop + plotH - normY * plotH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  });
+
+  ctx.restore();
 }
 
 function ubahBaudrateSerial() {
@@ -129,15 +359,18 @@ function connectBroker() {
   client.on('connect', () => {
     badge.innerText = 'Terhubung';
     badge.className = 'badge';
-    document.getElementById('statusLog').innerText = 'Terhubung ke broker! Mengaktifkan aliran data dari ESP32...';
+    document.getElementById('statusLog').innerText = 'Terhubung ke broker! Menunggu sinyal ESP32...';
     client.subscribe(prefix + '/status');
     client.subscribe(prefix + '/stats');
     client.subscribe(prefix + '/uno_comm');
     client.subscribe(prefix + '/ack');
     client.subscribe(prefix + '/serial_rx');
 
-    // Beri tahu ESP32 bahwa web aktif dibuka, lalu kirim heartbeat tiap 5 detik
+    // Sinkronkan status sakelar Serial Monitor (default nonaktif agar hemat kuota)
+    const isSerialOn = document.getElementById('chkEnableSerial').checked;
     client.publish(prefix + '/cmd', 'WEB_PING', { qos: 0 });
+    client.publish(prefix + '/cmd', 'SERIAL_EN|' + (isSerialOn ? '1' : '0'), { qos: 0 });
+
     clearInterval(webPingInterval);
     webPingInterval = setInterval(() => {
       if (client && client.connected && !document.hidden) {
@@ -153,7 +386,9 @@ function connectBroker() {
     const payload = message.toString();
 
     if (topic.endsWith('/serial_rx')) {
-      appendSerial(payload);
+      if (document.getElementById('chkEnableSerial').checked) {
+        appendSerial(payload);
+      }
       setEspOnline();
     } else if (topic.endsWith('/ack')) {
       lastAck = payload;
@@ -193,14 +428,15 @@ function connectBroker() {
       document.getElementById('statusLog').innerText = payload;
       setEspOnline();
 
+      const isSerialOn = document.getElementById('chkEnableSerial').checked;
       if (payload.startsWith('Sukses!')) {
         setUploadState('Upload Berhasil', 'ok');
-        document.getElementById('serialStateBadge').innerText = 'Aktif';
-        document.getElementById('serialStateBadge').className = 'badge';
+        document.getElementById('serialStateBadge').innerText = isSerialOn ? 'Aktif' : 'Nonaktif';
+        document.getElementById('serialStateBadge').className = isSerialOn ? 'badge' : 'badge off';
       } else if (payload.startsWith('Gagal') || payload.startsWith('Error')) {
         setUploadState('Upload Gagal', 'off');
-        document.getElementById('serialStateBadge').innerText = 'Aktif';
-        document.getElementById('serialStateBadge').className = 'badge';
+        document.getElementById('serialStateBadge').innerText = isSerialOn ? 'Aktif' : 'Nonaktif';
+        document.getElementById('serialStateBadge').className = isSerialOn ? 'badge' : 'badge off';
       } else if (payload.includes('Memulai flashing')) {
         setUploadState('Menulis ke Flash...', 'warn');
       }
@@ -214,21 +450,23 @@ function connectBroker() {
   });
 }
 
-// Langsung aktifkan kembali aliran data saat pengguna kembali membuka tab browser
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && client && client.connected) {
     const prefix = document.getElementById('topicPrefix').value.trim();
+    const isSerialOn = document.getElementById('chkEnableSerial').checked;
     client.publish(prefix + '/cmd', 'WEB_PING', { qos: 0 });
+    client.publish(prefix + '/cmd', 'SERIAL_EN|' + (isSerialOn ? '1' : '0'), { qos: 0 });
   }
 });
 
-// Beri tahu ESP32 saat halaman web ditutup
 window.addEventListener('beforeunload', () => {
   if (client && client.connected) {
     const prefix = document.getElementById('topicPrefix').value.trim();
     client.publish(prefix + '/cmd', 'WEB_OFF', { qos: 0 });
   }
 });
+
+window.addEventListener('resize', drawPlotter);
 
 async function kirimDanTungguAck(topic, payload, expectedAck, maxRetry = 6) {
   for (let attempt = 1; attempt <= maxRetry; attempt++) {
@@ -286,10 +524,11 @@ async function uploadHexLangsung() {
   document.getElementById('statusLog').innerText = `Memulai transfer cepat ${file.name} (${lines.length} baris)...`;
 
   const startOk = await kirimDanTungguAck(topicStream, 'START', 'ACK|START');
+  const isSerialOn = document.getElementById('chkEnableSerial').checked;
   if (!startOk) {
     setUploadState('Gagal Terhubung', 'off');
-    document.getElementById('serialStateBadge').innerText = 'Aktif';
-    document.getElementById('serialStateBadge').className = 'badge';
+    document.getElementById('serialStateBadge').innerText = isSerialOn ? 'Aktif' : 'Nonaktif';
+    document.getElementById('serialStateBadge').className = isSerialOn ? 'badge' : 'badge off';
     document.getElementById('statusLog').innerText = 'Gagal: ESP32 tidak merespons sinyal START.';
     setControlsDisabled(false);
     return;
@@ -305,8 +544,8 @@ async function uploadHexLangsung() {
 
     if (!ackOk) {
       setUploadState('Transfer Terputus', 'off');
-      document.getElementById('serialStateBadge').innerText = 'Aktif';
-      document.getElementById('serialStateBadge').className = 'badge';
+      document.getElementById('serialStateBadge').innerText = isSerialOn ? 'Aktif' : 'Nonaktif';
+      document.getElementById('serialStateBadge').className = isSerialOn ? 'badge' : 'badge off';
       document.getElementById('statusLog').innerText = `Gagal: Blok #${seq} tidak mendapat konfirmasi.`;
       setControlsDisabled(false);
       return;
@@ -330,4 +569,7 @@ async function uploadHexLangsung() {
   setControlsDisabled(false);
 }
 
-window.onload = connectBroker;
+window.onload = () => {
+  drawPlotter();
+  connectBroker();
+};
