@@ -12,15 +12,17 @@
     .container { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 16px; }
     .card { background: var(--card); border-radius: 12px; padding: 18px; border: 1px solid #334155; }
     h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .grid-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    @media (min-width: 520px) { .grid-stats { grid-template-columns: repeat(5, 1fr); } }
     .btn-row-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-top: 8px; }
-    .stat { background: #0f172a; padding: 12px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
-    .stat-val { font-size: 1.15rem; font-weight: bold; margin-top: 4px; }
-    .stat-lbl { font-size: 0.75rem; color: var(--muted); }
+    .stat { background: #0f172a; padding: 10px 8px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
+    .stat-val { font-size: 1.02rem; font-weight: bold; margin-top: 4px; }
+    .stat-sub { font-size: 0.65rem; color: var(--muted); margin-top: 2px; }
+    .stat-lbl { font-size: 0.72rem; color: var(--muted); }
     .badge { font-size: 0.75rem; padding: 3px 10px; border-radius: 99px; background: #064e3b; color: #34d399; font-weight: 600; }
     .badge.off { background: #7f1d1d; color: #fca5a5; }
     .badge.warn { background: #78350f; color: #fcd34d; }
-    input[type="text"], input[type="file"], select { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
+    input[type="text"], input[type="password"], input[type="file"], select { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: var(--text); margin-bottom: 10px; }
     button { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; background: var(--accent); color: #052e16; transition: 0.2s; }
     button:hover { opacity: 0.9; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -40,18 +42,34 @@
     .serial-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 0.8rem; color: var(--muted); }
     .baud-group { display: flex; align-items: center; gap: 6px; }
     .baud-group select { margin-bottom: 0; width: auto; padding: 5px 10px; font-size: 0.8rem; }
+    .wifi-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid #334155; display: none; }
+    .wifi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   </style>
 </head>
 <body>
   <div class="container">
-    <!-- 1. KONEKSI BROKER MQTT -->
+    <!-- 1. KONEKSI BROKER MQTT & PENGATURAN WIFI ESP32 -->
     <div class="card">
       <h2>
         <span>1. Koneksi Broker MQTT</span>
         <span id="mqttBadge" class="badge off">Terputus</span>
       </h2>
       <input type="text" id="topicPrefix" value="lutfi_sby_99/esp32/uno" placeholder="Prefix Topik (harus sama dengan ESP32)">
-      <button onclick="connectBroker()">Hubungkan ke Broker EMQX</button>
+      <div class="btn-row-2" style="margin-top:0;">
+        <button onclick="connectBroker()">Hubungkan ke Broker EMQX</button>
+        <button class="gray" onclick="toggleWifiPanel()">Ganti WiFi</button>
+      </div>
+
+      <div class="wifi-panel" id="wifiPanel">
+        <div style="font-size: 0.82rem; color: var(--muted); margin-bottom: 8px;">
+          Ganti jaringan WiFi ESP32 dari jarak jauh (ESP32 akan otomatis restart):
+        </div>
+        <div class="wifi-grid">
+          <input type="text" id="newWifiSsid" placeholder="SSID WiFi Baru" style="margin-bottom:0;">
+          <input type="password" id="newWifiPass" placeholder="Password WiFi Baru" style="margin-bottom:0;">
+        </div>
+        <button class="warn" style="margin-top:8px;" onclick="kirimPengaturanWifi()">Simpan WiFi Baru & Restart ESP32</button>
+      </div>
     </div>
 
     <!-- 2. MONITOR HARDWARE & KOMUNIKASI ARDUINO UNO -->
@@ -71,10 +89,16 @@
         <span id="uploadStateBadge" class="badge">Standby</span>
       </div>
 
-      <div class="grid-3">
-        <div class="stat"><div class="stat-lbl">CPU Core 0</div><div class="stat-val" id="c0">- %</div></div>
-        <div class="stat"><div class="stat-lbl">CPU Core 1</div><div class="stat-val" id="c1">- %</div></div>
+      <div class="grid-stats">
+        <div class="stat"><div class="stat-lbl">Core 0</div><div class="stat-val" id="c0">- %</div></div>
+        <div class="stat"><div class="stat-lbl">Core 1</div><div class="stat-val" id="c1">- %</div></div>
+        <div class="stat"><div class="stat-lbl">Suhu CPU</div><div class="stat-val" id="temp">- °C</div></div>
         <div class="stat"><div class="stat-lbl">Free RAM</div><div class="stat-val" id="ram">- KB</div></div>
+        <div class="stat">
+          <div class="stat-lbl">Sisa ROM</div>
+          <div class="stat-val" id="rom">- KB</div>
+          <div class="stat-sub" id="romSub">OTA Slot</div>
+        </div>
       </div>
 
       <div class="btn-row-2">
@@ -141,6 +165,24 @@
     let espTimeout = null;
     let lastAck = "";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+    function toggleWifiPanel() {
+      const p = document.getElementById('wifiPanel');
+      p.style.display = (p.style.display === 'block') ? 'none' : 'block';
+    }
+
+    function kirimPengaturanWifi() {
+      if (!client || !client.connected) return alert('Hubungkan ke broker MQTT terlebih dahulu!');
+      const ssid = document.getElementById('newWifiSsid').value.trim();
+      const pass = document.getElementById('newWifiPass').value;
+      if (!ssid) return alert('Masukkan nama WiFi (SSID) baru!');
+      if (!confirm(`Ganti WiFi ESP32 ke "${ssid}" dan restart ESP32 sekarang?`)) return;
+
+      const prefix = document.getElementById('topicPrefix').value.trim();
+      client.publish(prefix + '/cmd', `WIFI|${ssid}|${pass}`, { qos: 0 });
+      document.getElementById('statusLog').innerText = `Perintah ganti WiFi ke "${ssid}" terkirim. Menunggu ESP32 restart...`;
+      document.getElementById('wifiPanel').style.display = 'none';
+    }
 
     function setEspOnline() {
       const espB = document.getElementById('espBadge');
@@ -251,7 +293,18 @@
             const d = JSON.parse(payload);
             document.getElementById('c0').innerText = d.c0 + '%';
             document.getElementById('c1').innerText = d.c1 + '%';
+            if (d.temp !== undefined) {
+              document.getElementById('temp').innerText = d.temp + '°C';
+            }
             document.getElementById('ram').innerText = Math.round(d.ram / 1024) + ' KB';
+            if (d.rom !== undefined) {
+              const freeRomKB = Math.round(d.rom / 1024);
+              document.getElementById('rom').innerText = freeRomKB + ' KB';
+              if (d.rom_used !== undefined) {
+                const usedRomKB = Math.round(d.rom_used / 1024);
+                document.getElementById('romSub').innerText = `Terpakai ${usedRomKB} KB`;
+              }
+            }
             setEspOnline();
           } catch (e) {}
 
